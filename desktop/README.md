@@ -21,7 +21,7 @@ disk. It owns no astrology.
   `charts`, `meta`. The frontend's persistence layer is a
   key-value abstraction over those stores, so the SQLite backend maps
   onto it with no logic change in the app.
-- **Ephemeris files**: `.se1` files live under `<app data>/ephe/`,
+- **Ephemeris files**: `.se3` files live under `<app data>/ephe/`,
   not in SQLite blobs and not in IndexedDB. Transferred base64 over
   Tauri invoke, since commands are JSON.
 - **Ephemeris computation: none.** The Swiss Ephemeris runs in WASM
@@ -58,11 +58,11 @@ disk. It owns no astrology.
   `withGlobalTauri` in `tauri.conf.json`); `createTauriBackend()`
   implements the `persistence.js` backend interface over the Rust
   `kv_*` commands; `epheGetDesktop`/`ephePutDesktop` do the same for
-  `.se1` files over `ephe_*`. Safe to import on the web: nothing
+  `.se3` files over `ephe_*`. Safe to import on the web: nothing
   Tauri is touched unless `isDesktop()` is true. `../site/app.js`
   selects the SQLite backend when under Tauri and IndexedDB
   otherwise; `../site/ephe-store.js` branches the same way for
-  `.se1` files and skips the Cache API migration on desktop.
+  `.se3` files and prunes stale entries on the web.
   `../site/test/desktop.test.js` covers the adapter against a mocked
   invoke layer and runs in the repo's `./test.sh`.
 
@@ -98,8 +98,8 @@ xvfb-run cargo tauri dev
 - SQLite file: `<app data>/trigon.db` — `~/.local/share/com.koennecker.trigon/trigon.db`
   on Linux, the equivalent app data dir on macOS/Windows. One table:
   `kv(store TEXT, key TEXT, value TEXT, PRIMARY KEY(store, key))`.
-- Ephemeris files: `<app data>/ephe/*.se1`, downloaded on demand
-  from `raw.githubusercontent.com` exactly as on the web, then cached.
+- Ephemeris files: `<app data>/ephe/*.se3`, downloaded on demand
+  from the pinned Swiss Ephemeris release exactly as on the web, then cached.
 - Web data does not migrate automatically: a desktop install is a
   fresh profile. Moving web IndexedDB data into desktop SQLite needs
   an explicit export/import.

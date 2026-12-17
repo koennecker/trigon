@@ -32,8 +32,8 @@ for m in "$SITE"/*.js; do
     echo "NOT IN SOURCE ZIP: site/$b (add it to SITE_LIST)" >&2; exit 1;;
   esac
 done
-# Tests for the shipped modules, plus the fixture README. The .se1 fixtures
-# themselves (test/data/*.se1) are downloaded Swiss Ephemeris data, not source,
+# Tests for the shipped modules, plus the fixture README. The .se3 fixtures
+# themselves (test/data/*.se3) are downloaded Swiss Ephemeris data, not source,
 # and are excluded.
 for t in "$SITE"/test/*.test.js "$SITE/test/data/README"; do
   cp "$t" "$PKG/test/$(basename "$t")"
@@ -41,6 +41,8 @@ done
 cp "$SITE/vendor/tz.min.js" "$PKG/vendor/tz.min.js"
 cp "$SITE/vendor/three.module.min.js" "$PKG/vendor/three.module.min.js"
 cp "$ROOT/data/build_cities.py" "$ROOT/data/build_glyphs.py" "$ROOT/data/README.md" "$PKG/data/"
+# The served fixed-star catalogue (pinned Swiss Ephemeris table).
+cp "$SITE/data/sefstars.txt" "$PKG/data/sefstars.txt"
 
 # Sanity: every site-src file must be byte-identical to the served file.
 for f in "$PKG"/site-src/*; do

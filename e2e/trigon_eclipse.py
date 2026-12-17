@@ -40,7 +40,6 @@ try:
             for d in aspects: page.check(f"#asp-t{d}")
             page.click("#asp-bnone")
             for b in bodies: page.check(f"#asp-b{b}")
-            page.select_option("#asp-engine", "swiss")
             page.click("#asp-go")
             page.wait_for_selector("#asp-results table", timeout=300000)
             return page.inner_text("#asp-results")

@@ -33,7 +33,6 @@ try:
         fill_dt(pg, "asp-end", "2024-04-15T23:59")
         pg.click("#asp-tnone"); pg.check("#asp-t0")
         pg.click("#asp-bnone"); pg.check("#asp-b0"); pg.check("#asp-b1")
-        pg.select_option("#asp-engine", "swiss")
         pg.click("#asp-go")
         pg.wait_for_selector("#asp-results .search-status", timeout=180000)
         t = pg.inner_text("#asp-results")

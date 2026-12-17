@@ -68,10 +68,10 @@ describe('createTauriBackend', () => {
 describe('ephe over Tauri', () => {
   it('round-trips binary data, null on miss', async () => {
     mockTauri();
-    assert.equal(await epheGetDesktop('sepl18.se1'), null);
+    assert.equal(await epheGetDesktop('sepl_18.se3'), null);
     const bytes = new Uint8Array([0, 1, 2, 250, 255]).buffer;
-    await ephePutDesktop('sepl18.se1', bytes);
-    const back = await epheGetDesktop('sepl18.se1');
+    await ephePutDesktop('sepl_18.se3', bytes);
+    const back = await epheGetDesktop('sepl_18.se3');
     assert.deepEqual(new Uint8Array(back), new Uint8Array([0, 1, 2, 250, 255]));
   });
 });

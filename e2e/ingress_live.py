@@ -28,7 +28,6 @@ try:
         fill_dt(pg, "ing-start", "2026-01-01T00:00")
         fill_dt(pg, "ing-end", "2026-01-31T23:59")
         pg.click("#ing-bnone"); pg.check("#ing-b0")
-        pg.select_option("#ing-engine", "moshier")
         pg.click("#ing-go")
         pg.wait_for_selector("#ing-results table", timeout=180000)
         txt = pg.inner_text("#ing-results")

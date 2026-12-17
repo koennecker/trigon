@@ -11,7 +11,7 @@ import {
   jdFromCal, calFromJd, JD_UNIX_EPOCH,
   aspectRoots, stationRoots, ingressRoots, ingressScanStep, retroPeriods,
   shadowBounds, boundaryCrossingBefore, boundaryCrossingAfter,
-  eclipseKind, syzygyName, splitRange, mergeTimedResults,
+  eclipseKind, syzygyName, splitRange, sliceGrid, mergeTimedResults,
   evaluateConditions, validateConditions, conditionBodies, normalizeConditionGroups,
   explainConditions, periodSignSet,
   SIGN_ELEMENT_NAMES, SIGN_QUAD_NAMES,
@@ -259,8 +259,8 @@ const CHUNK_MS = 12;
 // and merges results. Returns { results, totalFound, calls }, or null
 // when a worker fails in a way the inline path can retry; genuine HTTP
 // coverage errors and cancellation propagate. Chunk w owns roots in
-// (edges[w], edges[w+1]]; non-first chunks seed their grid one step
-// before their start so boundary brackets are whole.
+// (edges[w], edges[w+1]] and samples on the inline grid phase
+// (sliceGrid), so worker and inline scans bracket identically.
 async function runParallelScan(spec, ctl, onProgress) {
   const cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 2;
   const W = Math.max(2, Math.min(6, cores));
@@ -282,12 +282,13 @@ async function runParallelScan(spec, ctl, onProgress) {
         }
       };
       wk.onerror = e2 => reject(new Error('search worker failed: ' + (e2.message || 'unknown')));
+      const slice = sliceGrid(spec.jd0, spec.stepDays, edges, w);
       wk.postMessage({
         id: w, kind: spec.kind,
-        gridFrom: w === 0 ? spec.jd0 : edge - spec.stepDays,
-        fromExclusive: w === 0 ? spec.jd0 - 1 : edge,
-        jd1: edges[w + 1], stepDays: spec.stepDays, mask: spec.mask,
-        useSwiss: spec.useSwiss, bodies: spec.bodies,
+        gridFrom: slice.gridFrom, gridTo: slice.gridTo,
+        fromExclusive: slice.fromExclusive, sliceEnd: slice.sliceEnd,
+        stepDays: spec.stepDays, mask: spec.mask,
+        bodies: spec.bodies,
         targetDegs: spec.targetDegs || [], conds: spec.conds || [],
       });
     })));
@@ -318,8 +319,8 @@ function parallelWorthIt(nSteps) {
 
 // env: {
 //   el(id), readDateFields(p, seconds), writeDateFields(p, fields, seconds),
-//   ensureWasm(onStatus), ensureSearchFiles(mod, useSwiss, jd0, jd1, onStatus, isCancelled),
-//   JD_1CE, getLoaderArmed(), setLoaderArmed(bool)
+//   ensureWasm(onStatus), ensureSearchFiles(mod, jd0, jd1, onStatus, isCancelled),
+//   getLoaderArmed(), setLoaderArmed(bool)
 // }
 
 // ---- Aspect condition builders (pure, module scope) ----------------------
@@ -400,7 +401,7 @@ export function condGroupHTML(group, gi) {
 }
 
 export function createSearchUI(env) {
-  const { el, readDateFields, writeDateFields, ensureWasm, ensureSearchFiles, JD_1CE } = env;
+  const { el, readDateFields, writeDateFields, ensureWasm, ensureSearchFiles } = env;
   // Preferences (aspect conditions) live in the persistence layer's
   // storage handle when supplied; localStorage is the fallback for
   // callers that predate profiles.
@@ -445,21 +446,6 @@ export function createSearchUI(env) {
     };
   }
 
-  // Offer a one-click retry with the built-in ephemeris when Swiss data is
-  // missing (e.g. years beyond the downloadable range).
-  function moshierFallback(prefix, statusEl) {
-    const br = document.createElement('br');
-    const btn = document.createElement('button');
-    btn.type = 'button'; btn.className = 'ghost'; btn.style.marginTop = '8px';
-    btn.textContent = 'Retry with built-in Moshier ephemeris';
-    btn.addEventListener('click', () => {
-      el(prefix + '-engine').value = 'moshier';
-      statusEl.textContent = '';
-      (prefix === 'asp' ? runAspectSearch : prefix === 'ing' ? runIngressSearch : runStationSearch)();
-    });
-    statusEl.appendChild(br);
-    statusEl.appendChild(btn);
-  }
 
   // One search at a time per tab; the other tab keeps its own results.
   let aspCtl = null, stnCtl = null, ingCtl = null;
@@ -557,11 +543,6 @@ export function createSearchUI(env) {
       if (!targets.length) throw new Error('pick at least one aspect');
       if (bodies.length < 2) throw new Error('pick at least two bodies');
       const conds = readConditions();
-      const useSwiss = el('asp-engine').value === 'swiss';
-      // BCE ranges require the Swiss data files (Moshier degrades far from
-      // the present).
-      if (jd0 < JD_1CE && !useSwiss)
-        throw new Error('BCE ranges require the Swiss Ephemeris data files (Moshier is not accurate this far back).');
       ui.begin();
       // Phase 1 step: adapts to the fastest selected pair (provable 45°
       // bound); long scans fan out to Web Workers, one slice per core.
@@ -573,7 +554,7 @@ export function createSearchUI(env) {
           .reduce((mm, i) => mm | (1 << i), 0);
         const fracs = [];
         const par = await runParallelScan({
-          kind: 'aspects', jd0, jd1, stepDays, mask, useSwiss, bodies,
+          kind: 'aspects', jd0, jd1, stepDays, mask, bodies,
           targetDegs: targets.map(t => t.deg), conds,
           keyOf: r => `${r.jd.toFixed(6)}|${r.ia}|${r.ib}|${r.deg}`,
         }, ctl, (w, f, W) => {
@@ -586,9 +567,9 @@ export function createSearchUI(env) {
       if (!results) {
       const mod = await ensureWasm(msg => ui.progress(0, msg));
       if (ctl.cancelled) throw CANCELLED;
-      await ensureSearchFiles(mod, useSwiss, jd0, jd1, msg => ui.progress(0, msg), () => ctl.cancelled);
+      await ensureSearchFiles(mod, jd0, jd1, msg => ui.progress(0, msg), () => ctl.cancelled);
       if (ctl.cancelled) throw CANCELLED;
-      eph = ephProvider(mod, useSwiss,
+      eph = ephProvider(mod,
         [...new Set([...bodies, ...conditionBodies(conds)])].reduce((m, i) => m | (1 << i), 0));
       const guard = jd => { if (ctl.cancelled) throw CANCELLED; return eph(jd); };
       const grid = [];
@@ -621,7 +602,7 @@ export function createSearchUI(env) {
             // Idiosyncratic check: Sun-Moon conjunctions/oppositions are
             // lunations (pairs are built with ia < ib, so Sun-Moon is (0,1)).
             if (ia === 0 && ib === 1 && (t.deg === 0 || t.deg === 180))
-              r.eclipse = eclipseAtSyzygy(mod, jd, t.deg === 180, useSwiss);
+              r.eclipse = eclipseAtSyzygy(mod, jd, t.deg === 180);
             results.push(r);
           }
           done++;
@@ -644,9 +625,6 @@ export function createSearchUI(env) {
       if (e === CANCELLED || (e && e.cancelled)) ui.progress(1, 'Cancelled.');
       else if (e && e.httpStatus === 404) {
         ui.fail(new Error('Swiss ephemeris data is not downloadable for part of this range.'));
-        // BCE ranges require the Swiss data files (Moshier degrades far from
-        // the present), so no fallback is offered for them.
-        if (jd0 >= JD_1CE) moshierFallback('asp', ui.status);
       } else ui.fail(e);
     } finally {
       if (eph) eph.free();
@@ -676,18 +654,13 @@ export function createSearchUI(env) {
       const jd1 = range.jd1;
       const planets = STATION_PLANETS.map((_, k) => k + 2).filter(ib => el('stn-p' + ib).checked);
       if (!planets.length) throw new Error('pick at least one planet');
-      const useSwiss = el('stn-engine').value === 'swiss';
-      // BCE ranges require the Swiss data files (Moshier degrades far from
-      // the present).
-      if (jd0 < JD_1CE && !useSwiss)
-        throw new Error('BCE ranges require the Swiss Ephemeris data files (Moshier is not accurate this far back).');
       ui.begin();
       const mod = await ensureWasm(msg => ui.progress(0, msg));
       if (ctl.cancelled) throw CANCELLED;
-      await ensureSearchFiles(mod, useSwiss, jd0, jd1, msg => ui.progress(0, msg), () => ctl.cancelled);
+      await ensureSearchFiles(mod, jd0, jd1, msg => ui.progress(0, msg), () => ctl.cancelled);
       if (ctl.cancelled) throw CANCELLED;
       // Bit 0 (the Sun) rides along: the Sun-event search needs it.
-      eph = ephProvider(mod, useSwiss, planets.reduce((m, ib) => m | (1 << ib), 0) | 1);
+      eph = ephProvider(mod, planets.reduce((m, ib) => m | (1 << ib), 0) | 1);
       const guard = jd => { if (ctl.cancelled) throw CANCELLED; return eph(jd); };
       // Phase 1: coarse grid.
       const n = Math.ceil((jd1 - jd0) / SCAN_STEP);
@@ -762,9 +735,6 @@ export function createSearchUI(env) {
       if (e === CANCELLED || (e && e.cancelled)) ui.progress(1, 'Cancelled.');
       else if (e && e.httpStatus === 404) {
         ui.fail(new Error('Swiss ephemeris data is not downloadable for part of this range.'));
-        // BCE ranges require the Swiss data files (Moshier degrades far from
-        // the present), so no fallback is offered for them.
-        if (jd0 >= JD_1CE) moshierFallback('stn', ui.status);
       } else ui.fail(e);
     } finally {
       if (eph) eph.free();
@@ -784,11 +754,6 @@ export function createSearchUI(env) {
       const jd1 = range.jd1;
       const bodies = SEARCH_BODIES.map((_, i) => i).filter(i => el('ing-b' + i).checked);
       if (!bodies.length) throw new Error('pick at least one body');
-      const useSwiss = el('ing-engine').value === 'swiss';
-      // BCE ranges require the Swiss data files (Moshier degrades far from
-      // the present).
-      if (jd0 < JD_1CE && !useSwiss)
-        throw new Error('BCE ranges require the Swiss Ephemeris data files (Moshier is not accurate this far back).');
       ui.begin();
       // The step follows the fastest selected body (under ~15° of motion
       // per step), so no sign boundary is skipped. Long scans fan out to
@@ -800,7 +765,7 @@ export function createSearchUI(env) {
         const mask = bodies.reduce((mm, i) => mm | (1 << i), 0);
         const fracs = [];
         const par = await runParallelScan({
-          kind: 'ingresses', jd0, jd1, stepDays, mask, useSwiss, bodies,
+          kind: 'ingresses', jd0, jd1, stepDays, mask, bodies,
           keyOf: r => `${r.jd.toFixed(6)}|${r.ib}`,
         }, ctl, (w, f, W) => {
           fracs[w] = f;
@@ -812,9 +777,9 @@ export function createSearchUI(env) {
       if (!results) {
       const mod = await ensureWasm(msg => ui.progress(0, msg));
       if (ctl.cancelled) throw CANCELLED;
-      await ensureSearchFiles(mod, useSwiss, jd0, jd1, msg => ui.progress(0, msg), () => ctl.cancelled);
+      await ensureSearchFiles(mod, jd0, jd1, msg => ui.progress(0, msg), () => ctl.cancelled);
       if (ctl.cancelled) throw CANCELLED;
-      eph = ephProvider(mod, useSwiss, bodies.reduce((m, i) => m | (1 << i), 0));
+      eph = ephProvider(mod, bodies.reduce((m, i) => m | (1 << i), 0));
       const guard = jd => { if (ctl.cancelled) throw CANCELLED; return eph(jd); };
       const grid = [];
       let cs = performance.now();
@@ -850,7 +815,6 @@ export function createSearchUI(env) {
       if (e === CANCELLED || (e && e.cancelled)) ui.progress(1, 'Cancelled.');
       else if (e && e.httpStatus === 404) {
         ui.fail(new Error('Swiss ephemeris data is not downloadable for part of this range.'));
-        if (jd0 >= JD_1CE) moshierFallback('ing', ui.status);
       } else ui.fail(e);
     } finally {
       if (eph) eph.free();

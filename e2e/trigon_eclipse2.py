@@ -48,7 +48,6 @@ try:
             for d in aspects: pg.check(f"#asp-t{d}")
             pg.click("#asp-bnone")
             for b in bodies: pg.check(f"#asp-b{b}")
-            pg.select_option("#asp-engine", "swiss")
             pg.click("#asp-go")
             # .search-status renders exactly once, when results land (desktop
             # shows the table, mobile shows cards instead -- both are in the DOM)
@@ -76,7 +75,7 @@ try:
         time.sleep(0.5)
         page.screenshot(path="/tmp/shot_eclipse_desktop.png")
 
-        # mobile screenshot (fresh context -> re-downloads .se1)
+        # mobile screenshot (fresh context -> re-downloads .se3)
         m = browser.new_context(viewport={"width": 390, "height": 844}).new_page()
         m.goto("http://127.0.0.1:8131/", wait_until="networkidle")
         m.click("#views .tabs button[data-tab=aspects]")

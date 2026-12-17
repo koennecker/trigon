@@ -4,8 +4,11 @@
 // dynamic: every call to onEphemeris() recomputes body places from the WASM
 // ephemeris output (unlike the old mini-app, which froze RA/Dec and only
 // rotated the sky — so its clock never moved the planets realistically).
-// Stars come from sefstars.txt (downloaded once, cached in IndexedDB),
-// precessed to the date with proper motion applied.
+// Stars come from data/sefstars.txt, the fixed-star catalogue pinned
+// with the vendored ephemeris release and served with the site; the
+// records are parsed here because rendering needs the whole list
+// (names, magnitudes, proper motions), precessed to the date with
+// proper motion applied.
 //
 // View: geocentric, observer at the centre. Drag to look around, wheel/pinch
 // to zoom. No DOM framework, no OrbitControls — the camera only rotates.
@@ -70,7 +73,7 @@ import * as SD from './sky-data.js';
 
 const R = 400;               // celestial sphere radius (world units)
 const EYE = 2.5;             // observer eye height above the horizon plane
-const STAR_URL = 'https://raw.githubusercontent.com/aloistr/swisseph/refs/heads/master/ephe/sefstars.txt';
+const STAR_URL = new URL('./data/sefstars.txt', import.meta.url);
 
 // Overlay definitions: [key, label, defaultOn]
 const OVERLAY_DEFS = [
@@ -163,7 +166,7 @@ export function lockButtonHTML(def) {
   return `🔒 tracking <b>${def.name}</b> · unlock`;
 }
 
-export function createSkyUI({ getEphemeris, store, setLoading, log, storage }) {
+export function createSkyUI({ getEphemeris, setLoading, log, storage }) {
   // Preferences live in the persistence layer's storage handle when
   // supplied; localStorage is the fallback for older callers.
   const prefsStorage = storage || {
@@ -458,23 +461,14 @@ export function createSkyUI({ getEphemeris, store, setLoading, log, storage }) {
     new ResizeObserver(resize).observe(wrapEl);
     resize();
 
-    // Stars: IndexedDB first, network on miss.
+    // Stars: the pinned catalogue served with the site.
     let text = null;
     try {
       setLoading('Loading star catalogue…');
-      const hit = await store.get('sefstars.txt').catch(() => null);
-      if (hit) {
-        text = new TextDecoder().decode(hit);
-        log && log('star catalogue: local copy (sefstars.txt)');
-      } else {
-        log && log('star catalogue: downloading sefstars.txt …');
-        const resp = await fetch(STAR_URL);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching sefstars.txt`);
-        const buf = await resp.arrayBuffer();
-        text = new TextDecoder().decode(buf);
-        try { await store.put('sefstars.txt', buf); log && log('star catalogue: stored locally'); }
-        catch (e) { log && log('star catalogue: local store failed: ' + e.message); }
-      }
+      const resp = await fetch(STAR_URL);
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} fetching sefstars.txt`);
+      text = await resp.text();
+      log && log('star catalogue: data/sefstars.txt');
     } finally {
       setLoading(null);
     }

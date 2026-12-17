@@ -1,7 +1,7 @@
 // loader.js — the download loading animation.
 //
 // Shown only while uncached data downloads (WASM engine first load,
-// ephemeris .se1 files). An SVG glyph that melts through the twelve
+// ephemeris .se3 files). An SVG glyph that melts through the twelve
 // zodiac signs: at each transition a turbulence/displacement filter
 // peaks while the glyph blurs, scales and cross-swaps mid-morph.
 //

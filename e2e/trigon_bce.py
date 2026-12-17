@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """E2E for BCE support: hand-rolled date fields, LMT, Julian calendar,
-.meta formatting, .se1 fetch for negative years, BCE search ranges,
-Moshier refusal, share-link round-trip, 1582 cutover gap, era-boundary
-skips, 13200 BCE floor. Zero console/page/CORS errors."""
+.meta formatting, .se3 fetch for negative years, BCE search ranges,
+missing-file error, share-link round-trip, 1582 cutover gap, era-boundary
+skips, 12999 BCE floor. Zero console/page/CORS errors."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness
@@ -61,14 +61,13 @@ try:
         page.wait_for_timeout(300)
 
         # --- BCE chart: Ides of March, 44 BCE ---
-        # BCE 404: the Swiss file is missing -> error, and NO Moshier fallback
-        page.route("**/seplm06.se1", lambda r: r.fulfill(status=404, body="nope"))
-        page.route("**/semom06.se1", lambda r: r.fulfill(status=404, body="nope"))
+        # BCE 404: the Swiss file is missing -> missing-file error
+        page.route("**/seplm06.se3", lambda r: r.fulfill(status=404, body="nope"))
         page.click("#calc")
         page.wait_for_selector("#error:not(:empty)", timeout=30000)
-        check("BCE 404: missing-file error, no Moshier fallback offered",
-              "not found on GitHub" in page.text_content("#error")
-              and not page.is_visible("#fallback"),
+        check("BCE 404: missing-file error",
+              "seplm06.se3" in page.text_content("#error")
+              and "not found" in page.text_content("#error"),
               page.text_content("#error")[:90])
         page.unroute_all()
         cerr.clear(); perr.clear()  # intentional mock 404, not an app defect
@@ -118,14 +117,6 @@ try:
         n_stn = page.eval_on_selector_all("#stn-results table tbody tr", "rs => rs.length")
         check("BCE station search returns stations", n_stn > 5, f"{n_stn} rows")
 
-        # --- BCE search + Moshier engine refused ---
-        page.select_option("#stn-engine", "moshier")
-        page.click("#stn-go")
-        page.wait_for_selector("#stn-status.err", timeout=10000)
-        check("BCE station search + Moshier refused",
-              "Swiss Ephemeris" in page.text_content("#stn-status"),
-              page.text_content("#stn-status")[:80])
-        page.select_option("#stn-engine", "swiss")
 
         # --- BCE share link round-trip (legacy readable form) ---
         page2 = ctx.new_page()
@@ -156,8 +147,8 @@ try:
         check("skip +1yr crosses era without year zero",
               read_dt(page, "dt") == "0001-ce-01-01T00:00:00", read_dt(page, "dt"))
 
-        # --- 12999 BCE floor: deepest clean year inside the .se1 back-catalog
-        # (seplm132.se1 starts 13000 BCE Aug 10 ET; Delta-T ~+8.4d there) ---
+        # --- 12999 BCE floor: deepest clean year inside the .se3 back-catalog
+        # (seplm132.se3 starts 13000 BCE Aug 10 ET; Delta-T ~+8.4d there) ---
         fill_dt(page, "dt", "12999-01-15T12:00:00", era="bce")
         page.click("#calc")
         page.wait_for_selector("#panel-table table", timeout=180000)

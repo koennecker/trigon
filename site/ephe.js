@@ -8,29 +8,50 @@
 // disk-loaded WASM binary instead of IndexedDB / fetch / the browser.
 import SweModule from './swe.js';
 import { epheGet, ephePut } from './ephe-store.js';
-import { calFromJd } from './search.js';
+import { calFromJd, jdFromCal } from './search.js';
 import { EPH_SLOT, EPH_LON, EPH_LAT, EPH_DIST, EPH_LONSPD, EPH_DEC, EPH_MAG, EPH_ASC, EPH_MC, EPH_HOUSE0 } from './sky-data.js';
 
 export const CANCELLED = { cancelled: true };
 
-// Ephemeris file selection. Each .se1 file covers 600 years starting at
-// icty*100, where icty is the century rounded down to a multiple of 6.
-// This is a direct port of swi_gen_filename() in swephlib.c.
-export function epheFile(kind, year) {
+// Ephemeris file selection. Each .se3 file covers 600 years starting at
+// icty*100, where icty is the century rounded down to a multiple of 6,
+// and contains the planets, the Moon, and Ceres/Pallas/Juno/Vesta/
+// Chiron/Pholus together, so one file serves a whole chart. This is a
+// direct port of swi_gen_filename() in swephlib.c.
+function fileCentury(year) {
   const sgn = year < 0 ? -1 : 1;
   let icty = Math.trunc(year / 100);
   if (sgn < 0 && year % 100 !== 0) icty -= 1;
   while (icty % 6 !== 0) icty--;
-  return kind + (icty < 0 ? 'm' : '_') + String(Math.abs(icty)).padStart(2, '0') + '.se1';
+  return icty;
+}
+
+export function epheFile(year) {
+  const icty = fileCentury(year);
+  return 'sepl' + (icty < 0 ? 'm' : '_') + String(Math.abs(icty)).padStart(2, '0') + '.se3';
+}
+
+// Files a single chart needs: the date's own file, plus a neighbour
+// when the instant sits within two days of a 600-year boundary —
+// light-time and magnitude evaluations reach across the boundary, and
+// a missing neighbour file is a hard error from the library.
+export function epheFilesForChart(year, jd) {
+  const icty = fileCentury(year);
+  const names = [epheFile(year)];
+  const startJd = jdFromCal(icty * 100, 1, 1, 0);
+  const endJd = jdFromCal((icty + 6) * 100, 1, 1, 0);
+  if (jd - startJd < 2) names.push(epheFile(icty * 100 - 1));
+  if (endJd - jd < 2) names.push(epheFile((icty + 6) * 100));
+  return names;
 }
 
 const NOUT = 84; // doubles returned by chart_compute
 
-export function computeChart(mod, y, mo, d, hourUT, lat, lon, useSwiss) {
+export function computeChart(mod, y, mo, d, hourUT, lat, lon) {
   const outPtr = mod._malloc(NOUT * 8);
   const errPtr = mod._malloc(256);
   try {
-    const rc = mod._chart_compute(y, mo, d, hourUT, lat, lon, useSwiss ? 1 : 0, outPtr, errPtr);
+    const rc = mod._chart_compute(y, mo, d, hourUT, lat, lon, outPtr, errPtr);
     if (rc !== 0) throw new Error(mod.UTF8ToString(errPtr) || 'chart_compute failed');
     return Array.from(mod.HEAPF64.subarray(outPtr / 8, outPtr / 8 + NOUT));
   } finally {
@@ -98,12 +119,12 @@ export function validateEphOut(out) {
 // allocated once per provider, not per evaluation. Counts its own calls so
 // the UI can report how many ephemeris evaluations a scan cost. Call
 // .free() when done to release the WASM buffers.
-export function ephProvider(mod, useSwiss, bodyMask) {
+export function ephProvider(mod, bodyMask) {
   let calls = 0;
   const outPtr = mod._malloc(22 * 8), errPtr = mod._malloc(256);
   const eph = jd => {
     calls++;
-    const rc = mod._search_compute(jd, useSwiss ? 1 : 0, bodyMask, outPtr, errPtr);
+    const rc = mod._search_compute(jd, bodyMask, outPtr, errPtr);
     if (rc !== 0) throw new Error(mod.UTF8ToString(errPtr) || 'ephemeris error');
     const h = mod.HEAPF64, b = outPtr / 8;
     const lon = new Array(11), spd = new Array(11);
@@ -119,10 +140,10 @@ export function ephProvider(mod, useSwiss, bodyMask) {
 // syzygy (conjunction = new moon, opposition = full moon) at jd an
 // eclipse? Thin wrapper over the WASM _eclipse_at_syzygy entry point.
 // Returns { eclipse: bool, type: SE_ECL_* bitmask, jdMax: JD of maximum }.
-export function eclipseAtSyzygy(mod, jd, isFullMoon, useSwiss) {
+export function eclipseAtSyzygy(mod, jd, isFullMoon) {
   const outPtr = mod._malloc(3 * 8), errPtr = mod._malloc(256);
   try {
-    const rc = mod._eclipse_at_syzygy(jd, isFullMoon ? 1 : 0, useSwiss ? 1 : 0, outPtr, errPtr);
+    const rc = mod._eclipse_at_syzygy(jd, isFullMoon ? 1 : 0, outPtr, errPtr);
     if (rc !== 0) throw new Error(mod.UTF8ToString(errPtr) || 'eclipse check failed');
     const h = mod.HEAPF64, b = outPtr / 8;
     return { eclipse: h[b] === 1, type: h[b + 1] | 0, jdMax: h[b + 2] };
@@ -134,8 +155,11 @@ export function eclipseAtSyzygy(mod, jd, isFullMoon, useSwiss) {
 
 export function createEpheClient({ baseUrl, store, ui, loadWasm } = {}) {
   const _store = store || { get: epheGet, put: ephePut };
+  // Pinned to the exact vendored release: the .se3 data files and the
+  // compiled library move together, so the fetch URL names the same
+  // version as src_repo/ (see src_repo/VENDORING.md).
   const _base = baseUrl
-    || 'https://raw.githubusercontent.com/aloistr/swisseph/master/ephe/';
+    || 'https://raw.githubusercontent.com/aloistr/swisseph3/v3.02.00/ephe/';
   const _loadWasm = loadWasm || (() =>
     fetch(new URL('./swe.wasm', import.meta.url)).then(r => {
       if (!r.ok) throw new Error(`HTTP ${r.status} loading swe.wasm`);
@@ -206,28 +230,29 @@ export function createEpheClient({ baseUrl, store, ui, loadWasm } = {}) {
   // when the century changes. The FS lives as long as the module does.
   const writtenFiles = new Set();
 
-  /** Write the two single-chart ephemeris files if not already present. */
-  async function ensureChartFiles(mod, fpl, fmo, onStatus) {
-    for (const n of [fpl, fmo]) {
-      if (writtenFiles.has(n)) continue;
-      const bytes = await fetchEphe(n, onStatus);
-      mod.FS.writeFile('/ephe/' + n, bytes);
-      writtenFiles.add(n);
+  /** Write the chart's ephemeris files (see epheFilesForChart). */
+  async function ensureChartFiles(mod, year, jd, onStatus) {
+    for (const name of epheFilesForChart(year, jd)) {
+      if (writtenFiles.has(name)) continue;
+      const bytes = await fetchEphe(name, onStatus);
+      mod.FS.writeFile('/ephe/' + name, bytes);
+      writtenFiles.add(name);
     }
   }
 
-  // The ephemeris file needed for a Swiss date is epheFile('sepl'|'semo',
-  // year); a range can span several .se1 files, so every required file is
-  // fetched and cached before the scan starts.
-  async function ensureSearchFiles(mod, useSwiss, jd0, jd1, onStatus, isCancelled) {
-    if (!useSwiss) return;
+  // The ephemeris file needed for a date is epheFile(year); a range can
+  // span several .se3 files, so every required file is fetched and
+  // cached before the scan starts.
+  async function ensureSearchFiles(mod, jd0, jd1, onStatus, isCancelled) {
     const names = new Set();
     for (let jd = jd0; jd <= jd1; jd += 100) {
       const { y } = calFromJd(jd);
-      names.add(epheFile('sepl', y)); names.add(epheFile('semo', y));
+      names.add(epheFile(y));
     }
-    const jl = calFromJd(jd1);
-    names.add(epheFile('sepl', jl.y)); names.add(epheFile('semo', jl.y));
+    // Range edges near a 600-year boundary also need the neighbour
+    // file (light-time reach), same rule as a single chart.
+    for (const jd of [jd0, jd1])
+      for (const n of epheFilesForChart(calFromJd(jd).y, jd)) names.add(n);
     for (const n of names) {
       if (isCancelled && isCancelled()) throw CANCELLED;
       const bytes = await fetchEphe(n, onStatus);

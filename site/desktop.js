@@ -66,8 +66,8 @@ export function createTauriBackend() {
 }
 
 /**
- * Read a .se1 file from the desktop ephe directory.
- * @param {string} name file name, e.g. sepl18.se1
+ * Read a .se3 file from the desktop ephe directory.
+ * @param {string} name file name, e.g. sepl18.se3
  * @returns {Promise<ArrayBuffer|null>}
  */
 export async function epheGetDesktop(name) {
@@ -80,7 +80,7 @@ export async function epheGetDesktop(name) {
 }
 
 /**
- * Write a .se1 file to the desktop ephe directory.
+ * Write a .se3 file to the desktop ephe directory.
  * @param {string} name file name
  * @param {ArrayBuffer} buffer file contents
  * @returns {Promise<void>}

@@ -1,16 +1,18 @@
 // Prototype v2: extended retrograde periods, two-rule shadow bounds.
 // Mercury/Venus/Mars: sign span. Jupiter+: degree span (classical shadow).
 // Verifies against reference examples (Venus/Mercury Oct-Nov 2026, Jupiter
-// Nov 2025-Mar 2026) using the real swe.wasm (Moshier engine).
+// Nov 2025-Mar 2026) using the real swe.wasm (sepl_18.se3 staged).
 import SweModule from '../site/swe.js';
 import { ephProvider } from '../site/ephe.js';
 import {
+import { stageEphe } from './stage_ephe.mjs';
   SCAN_STEP, MAX_DAILY_MOTION, stationRoots, retroPeriods, aspectRoots,
   jdFromCal, calFromJd, wrap180, refineRoot,
 } from '../site/search.js';
 
 const mod = await SweModule();
-const eph = ephProvider(mod, false, 0b1111111111); // Sun..Pluto slots
+await stageEphe(mod);
+const eph = ephProvider(mod, 0b1111111111); // Sun..Pluto slots
 
 const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo',
   'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];

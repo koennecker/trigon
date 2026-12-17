@@ -94,7 +94,7 @@ export function createAnimation(env) {
       try {
         const ms = curMs;
         setPickerToInstantMs(ms);
-        run(true, { quiet: true, utcMs: ms, live: true });
+        run({ quiet: true, utcMs: ms, live: true });
       } catch (e) { onError(e.message); }
     }
   }
@@ -109,7 +109,7 @@ export function createAnimation(env) {
       lastRun = now;
       try {
         setPickerToInstantMs(curMs);
-        run(true, { quiet: true, utcMs: curMs, live: true }); // run-token guard drops overruns
+        run({ quiet: true, utcMs: curMs, live: true }); // run-token guard drops overruns
       } catch (e) { onError(e.message); finish(false); return; }
     }
     raf = requestAnimationFrame(tick);

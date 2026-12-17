@@ -7,7 +7,7 @@
 // string, like lots.js; app.js wires it into the table view.
 //
 // State management, not ephemeris: the chart already computed the
-// Sun's ecliptic longitude (out[0], Swiss or Moshier per the chart's
+// Sun's ecliptic longitude (out[0], from the chart's
 // engine), so computeBazi takes that longitude as an input and
 // recomputes nothing. Year and month are read straight off it:
 // the year turns when the Sun reaches 315 deg (Lichun), and the

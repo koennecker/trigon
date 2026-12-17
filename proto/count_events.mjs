@@ -2,12 +2,14 @@
 // 1-day shared grid (Moon pairs need <= ~1.4d for the 45deg bound; 1d is fine).
 import SweModule from '../site/swe.js';
 import { wrap180 } from '../site/search.js';
+import { stageEphe } from './stage_ephe.mjs';
 
 const mod = await SweModule();
+await stageEphe(mod);
 const MASK = 0b11111111111;
 function eph(jd) {
   const o = mod._malloc(22 * 8), e = mod._malloc(256);
-  mod._search_compute(jd, 0, MASK, o, e);
+  mod._search_compute(jd, MASK, o, e);
   const a = Array.from(mod.HEAPF64.subarray(o / 8, o / 8 + 22));
   mod._free(o); mod._free(e);
   return { lon: a.filter((_, i) => i % 2 === 0), spd: a.filter((_, i) => i % 2 === 1) };

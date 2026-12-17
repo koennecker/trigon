@@ -16,7 +16,7 @@ Semantics under test (to be transferred to site/search.js):
            E < -15 morning (oriental, west of Sun); E > 15 evening.
 
 Verified on synthetic snapshots plus the real 15 May 578 BCE longitudes
-(from the Trigon WASM, Moshier): Uranus 34.62, Neptune 39.16, Pluto 39.15
+(from the Trigon WASM): Uranus 34.62, Neptune 39.16, Pluto 39.15
 (all Taurus) — Neptune conjunct Pluto with Uranus co-present must pass.
 """
 import math

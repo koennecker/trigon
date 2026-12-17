@@ -17,18 +17,24 @@ const moonUpMs = Date.UTC(1990, 5, 15, 8);    // night, Moon up (alt +12.7)
 const basisMs = Date.UTC(1990, 5, 16, 20);   // day chart where Paulus/Valens Basis diverge
 
 before(async () => {
+  const fixture = await readFile(new URL('./data/sepl_18.se3', import.meta.url));
   const client = createEpheClient({
     baseUrl: 'http://127.0.0.1/',
-    store: { get: async () => null, put: async () => {} },
+    store: {
+      get: async n => (n === 'sepl_18.se3' ? fixture.buffer : null),
+      put: async () => {},
+    },
     ui: null,
     loadWasm: () => readFile(new URL('../swe.wasm', import.meta.url)),
   });
   mod = await client.ensureWasm(() => {});
-  dayOut = computeChart(mod, 1990, 6, 15, 19.0, LAT, LON, 0);
-  nightOut = computeChart(mod, 1990, 6, 15, 7.0, LAT, LON, 0);
-  moonDownOut = computeChart(mod, 1990, 6, 15, 4.0, LAT, LON, 0);
-  moonUpOut = computeChart(mod, 1990, 6, 15, 8.0, LAT, LON, 0);
-  basisOut = computeChart(mod, 1990, 6, 16, 20.0, LAT, LON, 0);
+  const { jdFromCal } = await import('../search.js');
+  await client.ensureChartFiles(mod, 1990, jdFromCal(1990, 6, 15, 0), () => {});
+  dayOut = computeChart(mod, 1990, 6, 15, 19.0, LAT, LON);
+  nightOut = computeChart(mod, 1990, 6, 15, 7.0, LAT, LON);
+  moonDownOut = computeChart(mod, 1990, 6, 15, 4.0, LAT, LON);
+  moonUpOut = computeChart(mod, 1990, 6, 15, 8.0, LAT, LON);
+  basisOut = computeChart(mod, 1990, 6, 16, 20.0, LAT, LON);
 });
 
 const near = (a, b, tol = 0.01) => Math.abs(a - b) < tol;

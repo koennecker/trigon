@@ -99,7 +99,6 @@ try:
 
         # --- Aspect evidence columns
         page.click('[data-tab="aspects"]')
-        page.select_option("#asp-engine", "moshier")
         # Sun-Moon only, 2025, add a condition: Moon in fire sign (element)
         page.click("#asp-bnone")
         page.check("#asp-b0"); page.check("#asp-b1")

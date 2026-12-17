@@ -57,13 +57,13 @@ export function createClock(env) {
     if (target !== 0 && setOuterWheelToMs) {
       // Outer wheel in clock mode: root stays static, the wheel tracks now.
       setOuterWheelToMs(target - 1, nowMs);
-      run(true, { quiet: true, live: true });
+      run({ quiet: true, live: true });
       return;
     }
     const zone = getDerivedZone();
     if (zone) setDateTimeToZoneNow(zone); else setDateTimeToNow();
     deriveTimezone();
-    run(true, { quiet: true, utcMs: nowMs, live: true }); // run-token guard drops an overrun tick
+    run({ quiet: true, utcMs: nowMs, live: true }); // run-token guard drops an overrun tick
   }
 
   function setClock(on) {

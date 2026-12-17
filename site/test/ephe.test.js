@@ -1,20 +1,20 @@
 // Tests for ephe.js: epheFile vectors plus integration tests of the full
-// JS -> WASM -> .se1 pipeline in node (real swe.wasm, real data files,
+// JS -> WASM -> .se3 pipeline in node (real swe.wasm, real data files,
 // local HTTP server standing in for the CDN, memory store standing in for
 // IndexedDB).
 // Run: node --test test/ephe.test.js  (from site/)
-// Test data: test/data/{seplm06,semom06}.se1 (see test/data/README).
+// Test data: test/data/seplm06.se3 (see test/data/README).
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { epheFile, computeChart, ephProvider, createEpheClient, validateEphOut, CANCELLED } from '../ephe.js';
+import { epheFile, epheFilesForChart, computeChart, ephProvider, createEpheClient, validateEphOut, CANCELLED } from '../ephe.js';
 
 const dataDir = new URL('./data/', import.meta.url);
 const wasmUrl = new URL('../swe.wasm', import.meta.url);
 
 async function requireData() {
-  for (const n of ['seplm06.se1', 'semom06.se1']) {
+  for (const n of ['seplm06.se3']) {
     try { await stat(new URL(n, dataDir)); }
     catch { throw new Error(`missing test/data/${n} — see test/data/README`); }
   }
@@ -22,14 +22,25 @@ async function requireData() {
 
 describe('epheFile', () => {
   it('ports swi_gen_filename() vectors', () => {
-    assert.equal(epheFile('sepl', 2026), 'sepl_18.se1');
-    assert.equal(epheFile('semo', 2026), 'semo_18.se1');
-    assert.equal(epheFile('sepl', 1800), 'sepl_18.se1'); // exact boundary
-    assert.equal(epheFile('sepl', 1799), 'sepl_12.se1');  // just below
-    assert.equal(epheFile('sepl', -43), 'seplm06.se1');   // 44 BCE
-    assert.equal(epheFile('sepl', -600), 'seplm06.se1');  // exact negative boundary
-    assert.equal(epheFile('sepl', -601), 'seplm12.se1');
-    assert.equal(epheFile('sepl', -12999), 'seplm132.se1'); // supported floor
+    assert.equal(epheFile(2026), 'sepl_18.se3');
+    assert.equal(epheFile(1800), 'sepl_18.se3'); // exact boundary
+    assert.equal(epheFile(1799), 'sepl_12.se3');  // just below
+    assert.equal(epheFile(-43), 'seplm06.se3');   // 44 BCE
+    assert.equal(epheFile(-600), 'seplm06.se3');  // exact negative boundary
+    assert.equal(epheFile(-601), 'seplm12.se3');
+    assert.equal(epheFile(-12999), 'seplm132.se3'); // supported floor
+  });
+});
+
+describe('epheFilesForChart', () => {
+  it('stages neighbours only within two days of a boundary', async () => {
+    const { jdFromCal } = await import('../search.js');
+    assert.deepEqual(epheFilesForChart(2026, jdFromCal(2026, 6, 1, 0)), ['sepl_18.se3']);
+    assert.deepEqual(epheFilesForChart(1800, jdFromCal(1800, 1, 1, 0)),
+      ['sepl_18.se3', 'sepl_12.se3']);
+    assert.deepEqual(epheFilesForChart(2399, jdFromCal(2399, 12, 31, 12)),
+      ['sepl_18.se3', 'sepl_24.se3']);
+    assert.deepEqual(epheFilesForChart(-43, jdFromCal(-43, 3, 15, 12)), ['seplm06.se3']);
   });
 });
 
@@ -86,7 +97,7 @@ describe('validateEphOut', () => {
   });
 });
 
-describe('WASM integration (real swe.wasm + real .se1)', () => {
+describe('WASM integration (real swe.wasm + real .se3)', () => {
   let server, base, client, mod;
   const memStore = () => {
     const m = new Map();
@@ -124,13 +135,15 @@ describe('WASM integration (real swe.wasm + real .se1)', () => {
 
   it('computes the Ides of March reference through the real pipeline', async () => {
     // 44 BCE Mar 15, 12:00 LMT at lon -112.074° -> UT 19.4716h.
-    // Recorded reference: Sun in Pisces 22°44′31″ (352.74194°).
-    for (const n of ['seplm06.se1', 'semom06.se1'])
-      mod.FS.writeFile('/ephe/' + n, await client.fetchEphe(n, () => {}));
-    const out = computeChart(mod, -43, 3, 15, 19.4716, 40.0, -112.074, 1);
+    // Recorded reference (native swetest, same library and data file):
+    // Sun 352.74139°, Moon 303.65323°.
+    mod.FS.writeFile('/ephe/seplm06.se3', await client.fetchEphe('seplm06.se3', () => {}));
+    const out = computeChart(mod, -43, 3, 15, 19.4716, 40.0, -112.074);
     assert.equal(out.length, 84);
-    assert.ok(Math.abs(out[0] - 352.74194) < 0.005,
-      `Sun longitude ${out[0]}, expected ~352.74194`);
+    assert.ok(Math.abs(out[0] - 352.74139) < 0.001,
+      `Sun longitude ${out[0]}, expected ~352.74139`);
+    assert.ok(Math.abs(out[6] - 303.65323) < 0.001,
+      `Moon longitude ${out[6]}, expected ~303.65323`);
     // Sanity on the rest of the shape: Moon longitude in range, Asc/MC set.
     assert.ok(out[6] >= 0 && out[6] < 360);
     assert.ok(out[72] >= 0 && out[72] < 360);
@@ -142,12 +155,12 @@ describe('WASM integration (real swe.wasm + real .se1)', () => {
   it('ephProvider agrees with computeChart on the Sun', async () => {
     const { jdFromCal } = await import('../search.js');
     const jd = jdFromCal(-43, 3, 15, 19.4716);
-    const eph = ephProvider(mod, 1, 1); // Sun only
+    const eph = ephProvider(mod, 1); // Sun only
     const a = eph(jd), b = eph(jd);
     assert.equal(a.lon[0], b.lon[0]); // deterministic
     assert.equal(eph.calls(), 2);
     // Independent entry point, same engine+data: sub-arcminute agreement.
-    const out = computeChart(mod, -43, 3, 15, 19.4716, 40.0, -112.074, 1);
+    const out = computeChart(mod, -43, 3, 15, 19.4716, 40.0, -112.074);
     const d = Math.abs(a.lon[0] - out[0]);
     assert.ok(Math.min(d, 360 - d) < 1 / 60, `Δ=${d}`);
     eph.free();
@@ -155,28 +168,28 @@ describe('WASM integration (real swe.wasm + real .se1)', () => {
 
   it('fetchEphe caches: download once, local copy after', async () => {
     const msgs = [];
-    const bytes1 = await client.fetchEphe('seplm06.se1', m => msgs.push(m));
+    const bytes1 = await client.fetchEphe('seplm06.se3', m => msgs.push(m));
     assert.ok(bytes1.length > 1e5);
     const msgs2 = [];
-    const bytes2 = await client.fetchEphe('seplm06.se1', m => msgs2.push(m));
+    const bytes2 = await client.fetchEphe('seplm06.se3', m => msgs2.push(m));
     assert.ok(msgs2.some(m => m.startsWith('local copy')));
     assert.deepEqual(bytes2, bytes1);
   });
 
   it('fetchEphe surfaces 404s with file + status', async () => {
-    const err = await client.fetchEphe('seplx_99.se1', () => {}).then(
+    const err = await client.fetchEphe('seplx_99.se3', () => {}).then(
       () => { throw new Error('should have thrown'); },
       e => e);
     assert.equal(err.httpStatus, 404);
-    assert.equal(err.file, 'seplx_99.se1');
+    assert.equal(err.file, 'seplx_99.se3');
   });
 
   it('ensureSearchFiles stages every file a range needs', async () => {
     const { jdFromCal } = await import('../search.js');
-    // 44 BCE lives in seplm06/semom06, both present in test/data.
+    // 44 BCE lives in seplm06, present in test/data.
     const jd0 = jdFromCal(-43, 6, 1, 0), jd1 = jdFromCal(-42, 6, 1, 0);
-    await client.ensureSearchFiles(mod, 1, jd0, jd1, () => {}, null);
-    for (const n of ['seplm06.se1', 'semom06.se1']) {
+    await client.ensureSearchFiles(mod, jd0, jd1, () => {}, null);
+    for (const n of ['seplm06.se3']) {
       const st = mod.FS.analyzePath('/ephe/' + n);
       assert.ok(st.exists, `${n} staged in the module FS`);
     }
@@ -185,12 +198,9 @@ describe('WASM integration (real swe.wasm + real .se1)', () => {
   it('ensureSearchFiles honors cancellation', async () => {
     const { jdFromCal } = await import('../search.js');
     const jd = jdFromCal(-43, 3, 15, 0);
-    const err = await client.ensureSearchFiles(mod, 1, jd, jd + 10, () => {}, () => true)
+    const err = await client.ensureSearchFiles(mod, jd, jd + 10, () => {}, () => true)
       .then(() => { throw new Error('should have thrown'); }, e => e);
     assert.equal(err, CANCELLED);
   });
 
-  it('ensureSearchFiles is a no-op for Moshier', async () => {
-    await client.ensureSearchFiles(mod, 0, 0, 10, () => { throw new Error('no fetch expected'); }, null);
-  });
 });

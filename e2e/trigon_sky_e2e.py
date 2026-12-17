@@ -18,7 +18,7 @@ import urllib.request
 
 from dtfill import fill_dt
 
-SE1 = "https://raw.githubusercontent.com/aloistr/swisseph/refs/heads/master/ephe/sepl_18.se1"
+SE3 = "https://raw.githubusercontent.com/aloistr/swisseph3/v3.02.00/ephe/sepl_18.se3"
 SHOT = os.path.dirname(os.path.abspath(__file__)) + "/"
 fails = []
 
@@ -47,8 +47,8 @@ def norm360(d):
 
 
 def preflight_ok():
-    """HEAD the .se1 through the relay; wait out proxy bursts."""
-    req = urllib.request.Request(SE1, method="HEAD")
+    """HEAD the .se3 through the relay; wait out proxy bursts."""
+    req = urllib.request.Request(SE3, method="HEAD")
     for i in range(8):
         try:
             r = urllib.request.urlopen(req, timeout=25)

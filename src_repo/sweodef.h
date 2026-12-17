@@ -7,13 +7,12 @@
    and must be kept compatible. Everything not used in SwissEph
    has been deleted.
 
-   Does auto-detection of MSDOS (TURBO_C or MS_C),  HPUNIX, Linux.
-   Must be extended for more portability; there should be a way
-   to detect byte order and file system type.
-   
+   Platforms: Linux and other Unix systems, macOS, Windows (MSVC, clang-cl,
+   MinGW, Cygwin). _WIN32 selects the Windows parts.
+
 ************************************************************/
 
-/* Copyright (C) 1997 - 2021 Astrodienst AG, Switzerland.  All rights reserved.
+/* Copyright (C) 1997 - 2026 Astrodienst AG, Switzerland.  All rights reserved.
 
   License conditions
   ------------------
@@ -71,158 +70,50 @@
 #ifndef _SWEODEF_INCLUDED /* allow multiple #includes */
 #define _SWEODEF_INCLUDED
  
-# define MY_TRUE 1	/* for use in other defines, before TRUE is defined */
-# define MY_FALSE 0	/* for use in other defines, before TRUE is defined */
-
 #ifdef __CYGWIN__	// following T. Mack Jan/July 2021
-# undef __GNUC__
+#  undef __GNUC__
 #endif
 
-/* TLS support
- *
- * Sun Studio C/C++, IBM XL C/C++, GNU C and Intel C/C++ (Linux systems) -> __thread
- * Borland, VC++ -> __declspec(thread)
- */
-#if !defined(TLSOFF) && !defined( __APPLE__ ) && !defined(WIN32) && !defined(DOS32)
-#if defined( __GNUC__ ) || defined( __CYGWIN__ ) 
-#define TLS     __thread
+/* thread-local storage for the static data of the library: gcc, clang:
+ * __thread; on Windows with MSVC and clang-cl: __declspec(thread) (since
+ * Dec. 2026; before, the Windows builds had no TLS). Not used with MinGW
+ * (GCC does not honour __declspec(thread)) or if TLSOFF is defined. */
+#if !defined(TLSOFF) && !defined(_WIN32)
+#  define TLS	__thread
+#elif !defined(TLSOFF) && defined(_MSC_VER)
+#  define TLS	__declspec(thread)
 #else
-#define TLS     __declspec(thread)
-#endif
-#else
-#define TLS
+#  define TLS
 #endif
 
-#ifdef _WIN32		/* Microsoft VC 5.0 does not define MSDOS anymore */
-# undef MSDOS
-# define MSDOS MY_TRUE
-# undef _WINDOWS
-# define _WINDOWS
-#include <wtypes.h>
-#include <objbase.h>
-#include <wincon.h>
-#include <winbase.h>
-#include <io.h>
-#include <windows.h>
-# define sleep(x)	Sleep((x) * 1000)
-#endif
-
-#ifdef _MSC_VER
-# define MS_VC
-#endif
-
-#ifdef WIN32		/* Microsoft VC 5.0 does not define MSDOS anymore */
-# define MSDOS MY_TRUE
-#endif
-
-#ifdef MSDOS	/* already defined by some DOS compilers */
-# undef MSDOS
-# define MSDOS MY_TRUE
-#endif
-
-#ifdef __TURBOC__	/* defined by  turboc */
-# ifndef MSDOS
-#   define MSDOS MY_TRUE
-# endif
-# define TURBO_C
-#endif
-
-#ifdef __SC__	/* defined by  Symantec C */
-# ifndef MSDOS
-#   define MSDOS MY_TRUE
-# endif
-# define SYMANTEC_C
-#endif
-
-#ifdef __WATCOMC__	/* defined by  WatcomC */
-# ifndef MSDOS
-#   define MSDOS MY_TRUE
-# endif
-# define WATCOMC
-#endif
-
-
-#ifdef MSDOS
-#  define HPUNIX MY_FALSE
-#  define INTEL_BYTE_ORDER 1
-#  ifndef TURBO_C
-#    define MS_C	/* assume Microsoft C compiler */
-#  endif
-# define UNIX_FS MY_FALSE
-#else
-#  define MSDOS MY_FALSE
-#  define HPUNIX MY_TRUE
-#  ifndef _HPUX_SOURCE
-#    define _HPUX_SOURCE
-#  endif
-#  define UNIX_FS MY_TRUE
+#ifdef _WIN32		
+#  include <wtypes.h>
+#  include <objbase.h>
+#  include <wincon.h>
+#  include <winbase.h>
+#  include <io.h>
+#  include <windows.h>
+#  define sleep(x)	Sleep((x) * 1000)
 #endif
 
 #include <math.h>
+#include <stdint.h>
 #include <stdlib.h>
-#ifndef FILE
-# include <stdio.h>
-#endif
-
-#if HPUNIX
+#include <stdio.h>
+#ifndef _WIN32
 #  include <unistd.h>
 #endif
 
-/*
- * if we have 16-bit ints, we define INT_16; we will need %ld to printf an int32
- * if we have 64-bit long, we define LONG_64
- * If none is defined, we have int = long = 32 bit, and use %d to printf an int32
- */
 #include <limits.h>
-#if INT_MAX < 40000
-# define INT_16
-#else
-# if LONG_MAX > INT_MAX
-#   define LONG_64
-# endif
-#endif
 
-#ifdef BYTE_ORDER
-#ifdef LITTLE_ENDIAN
-# if BYTE_ORDER == LITTLE_ENDIAN
-#  define INTEL_BYTE_ORDER
-# endif
-#endif
-#endif
-
-#ifdef INT_16
-  typedef long	int32;
-  typedef unsigned long	uint32;
-  typedef int	int16;
-  typedef double  REAL8;  /* real with at least 64 bit precision */
-  typedef long    INT4;   /* signed integer with at least 32 bit precision */
-  typedef unsigned long UINT4;
-                          /* unsigned integer with at least 32 bit precision */
-  typedef int     AS_BOOL;
-  typedef unsigned int UINT2;	/* unsigned 16 bits */
-# define ABS4	labs		/* abs function for long */ 
-#else
-  typedef int	int32;
-  typedef long long	int64;
-  typedef unsigned int	uint32;
-  typedef short	int16;
-  typedef double  REAL8;  /* real with at least 64 bit precision */
-  typedef int     INT4;   /* signed integer with at least 32 bit precision */
-  typedef unsigned int UINT4; 
-			/* unsigned integer with at least 32 bit precision */
-  typedef int     AS_BOOL;
-  typedef unsigned short UINT2;	/* unsigned 16 bits */
-  # define ABS4	abs		/* abs function for long */
-#endif
-
-#if MSDOS 
-# ifdef TURBO_C
-#   include <alloc.h>		/* MSC needs malloc ! */
-# else
-#   include <malloc.h>
-# endif
-# define SIGALRM SIGINT
-#endif
+/* C99 standard types (Alois 15-mar-26) */
+typedef int32_t		int32;
+typedef uint32_t	uint32;
+typedef int64_t		int64;
+typedef uint64_t	uint64;
+typedef short		int16;
+typedef int     	AS_BOOL;
+#define ABS4	abs		// abs function for int
 
 #ifndef TRUE 
 #  define TRUE 1
@@ -236,16 +127,16 @@
 
 /* hack because UCHAR is already used by mingw gcc */
 #ifdef __GNUC__
-#ifdef _WIN32
-#define UCHAR SWE_UCHAR
-#endif
+#  ifdef _WIN32
+#    define UCHAR SWE_UCHAR
+#  endif
 #endif
 
 typedef unsigned char UCHAR;
 #define UCP	(UCHAR*)
 #define SCP	(char*)
 
-# define ODEGREE_STRING "°"	/* degree as string, utf8 encoding */
+#define ODEGREE_STRING "\302\260"	/* degree sign as string, UTF-8 encoding (octal escapes) */
  
 
 
@@ -292,7 +183,7 @@ typedef int32    centisec;       /* centiseconds used for angles and times */
 #define CS2DEG	(1.0/360000.0)	/* centisec to degree */
 
 /* control strings for fopen()	*/
-#if UNIX_FS
+#ifndef _WIN32
 #  define BFILE_R_ACCESS "r"	/* open binary file for reading */
 #  define BFILE_RW_ACCESS "r+"	/* open binary file for writing and reading */
 #  define BFILE_W_CREATE "w"	/* create/open binary file for write*/

@@ -5,7 +5,7 @@
  * on the Swiss Ephemeris mailing list.
 
 **************************************************************/
-/* Copyright (C) 1997 - 2021 Astrodienst AG, Switzerland.  All rights reserved.
+/* Copyright (C) 1997 - 2026 Astrodienst AG, Switzerland.  All rights reserved.
 
   License conditions
   ------------------
@@ -117,6 +117,10 @@ static char *info1 = "\n\
 	-dophase	report lunar phases in list(use with -p1)\n\
 	-doasp	report aspects between planets (-p option is ignored)\n\
 	-dovoc	report Moon void of course periods (-p option is ignored)\n\
+	-dosumopar	report Sun-Moon parallels (equal declination) and\n\
+		anti-parallels (opposite declination) (-p option is ignored)\n\
+	-v	verbose: with -doasp and -dosumopar, also print the detailed list\n\
+		with orb and JD of exactness, pre-orb and post-orb (to stderr)\n\
 	-noingr  no ingresses\n\
 	-motab  special format Moon ingres table\n\
 	-mojap  special format Moon phases\n\
@@ -125,9 +129,8 @@ static char *info1 = "\n\
 		to express the date as absolute Julian day number.\n\
 		Note: the date format is day month year (European style).\n\
 	-eswe  swiss ephemeris\n\
-	-ejpl  jpl ephemeris (DE431), or with ephemeris file name\n\
+	-ejpl  jpl ephemeris (default file of the library), or with ephemeris file name\n\
 	      -ejplde200.eph\n\
-	-emos  moshier ephemeris\n\
 	-true	true positions\n\
 	-noaberr	no aberration\n\
 	-nodefl	no gravitational light deflection\n\
@@ -240,7 +243,6 @@ int max_cols = MAX_COLS;
 
 #define J2000           2451545.0  /* 2000 January 1.5 */
 #define square_sum(x)   (x[0]*x[0]+x[1]*x[1]+x[2]*x[2])
-#define SEFLG_EPHMASK   (SEFLG_JPLEPH|SEFLG_SWIEPH|SEFLG_MOSEPH)
 #define SUN_RADIUS      (959.63 / 3600 * DEGTORAD)  /*  Meeus germ. p 391 */
 #define VENUS_RADIUS	(8.34 / 3600 * DEGTORAD) /* AA96 E43 */
 #define MERCURY_RADIUS	(3.36 / 3600 * DEGTORAD) /* AA96 E43 */
@@ -282,6 +284,7 @@ AS_BOOL print_cl = TRUE;
 AS_BOOL output_extra_prec = FALSE;
 AS_BOOL get_data_of_day = FALSE;
 AS_BOOL transits_to_stderr = FALSE;
+AS_BOOL verbose = FALSE;
 double	phase_mod = 90;
 char **znam = zod_nam;
 char *gap = " ";
@@ -292,14 +295,14 @@ int ipl;
 double tzone = 0, epstrue, epsmean;
 int azn = 0;
 int global_ttb_mode = 1;	// TTB_MODE_HYBRIDX
-int whicheph = SEFLG_JPLEPH; 
+int whicheph = SEFLG_SWIEPH; 
 char cmdline[4 * AS_MAXCH];
 char *stit = "Planetary Phenomena";
 
-#if MSDOS
-# define   EPHEPATH "C:\\C600\\SOURCE\\SWEPH\\"
+#ifdef _WIN32
+#  define   EPHEPATH SE_EPHE_PATH	// default ephemeris path of the library
 #else
-# define   EPHEPATH "/home/ephe"
+#  define   EPHEPATH "/home/ephe"
 #endif
 
 static char *dms(double x, int iflag);
@@ -307,7 +310,8 @@ static int find_zero(double y00, double y11, double y2, double dx,
 			double *dxret, double *dxret2);
 static int find_maximum(double y00, double y11, double y2, double dx, 
 			double *dxret, double *yret);
-static void print_item(char *s, double t, double x, double elo, double mag);
+static void polcart(double *l, double *x);
+static void print_item(char *s, double t, double x, double elo, double mag, char *sappend);
 static int print_motab(void);
 static char *set_planet_name(int ipl);
 
@@ -331,6 +335,7 @@ static int32 calc_all_crossings(
               char *serr      /* error string */
              );
 static int32 calc_all_voc(int32 iflag, double te, double tend, char *serr);
+static int32 calc_sun_moon_parallels(int32 iflag, double tjd0, double tjde, double tstep, char *serr);
 static int32 extract_data_of_day(int32 do_flag, double te, double dtol, char *splan, char *sasp, EVENT *pev, char *serr);
 static int letter_to_ipl(int letter);
 
@@ -352,6 +357,7 @@ static int letter_to_ipl(int letter);
 #define DO_VOC    	4096
 #define DO_DECL		8192
 #define DO_LPHASE0	16384	// lunar phase as part of list
+#define DO_SUMOPAR	32768	// Sun-Moon parallels and anti-parallels
 
 #define DO_ALL (DO_CONJ|DO_RISE|DO_ELONG|DO_RETRO|DO_BRILL|DO_APS|DO_NODE|DO_INGR|DO_DECL)
 
@@ -386,7 +392,7 @@ int main(int argc, char *argv[])
   double xel, xma, sunrad;
   double dt, dt1, dt2, elong, rphel;
   char ephepath[AS_MAXCH] = EPHEPATH;
-  char fname[80] = "de431.eph";
+  char fname[80] = SE_FNAME_DFT;	// default JPL file of the library, used only with -ejpl
   char *begindate = NULL;
   int iflag = SEFLG_RADIANS | SEFLG_SPEED;   /* external flag: helio, geo... */
   int nzer, iflgret;
@@ -437,9 +443,14 @@ int main(int argc, char *argv[])
     } else if (strcmp(argv[i], "-doasp") == 0) {
       do_flag |= DO_ASPECTS;
       iplfrom = -99;
+    } else if (strcmp(argv[i], "-dosumopar") == 0) {
+      do_flag |= DO_SUMOPAR;
+      iplfrom = -99;
     } else if (strcmp(argv[i], "-dovoc") == 0) {
       do_flag |= DO_VOC;
       iplfrom = SE_MOON;
+    } else if (strcmp(argv[i], "-v") == 0) {
+      verbose = TRUE;
     } else if (strcmp(argv[i], "-getday") == 0) {
       get_data_of_day = TRUE;
     } else if (strcmp(argv[i], "-et") == 0) {
@@ -456,8 +467,9 @@ int main(int argc, char *argv[])
 	strcpy(fname, argv[i]+5);
     } else if (strcmp(argv[i], "-eswe") == 0) {
       whicheph = SEFLG_SWIEPH;
-    } else if (strcmp(argv[i], "-emos") == 0) {
-      whicheph = SEFLG_MOSEPH;
+    } else if (strncmp(argv[i], "-edir", 5) == 0) {
+      if (strlen(argv[i] + 5) < AS_MAXCH)
+	strcpy(ephepath, argv[i] + 5);
     } else if (strcmp(argv[i], "-zlong") == 0) {
       znam = zod_nam_long;
     } else if (strcmp(argv[i], "-znam3") == 0) {
@@ -580,6 +592,8 @@ int main(int argc, char *argv[])
     if (strlen(cmdline) + strlen(argv[i]) < sizeof(cmdline) - 2)
       sprintf(cmdline + strlen(cmdline), "%s ", argv[i]);
   }
+  swe_calc(tjd, SE_SUN, 0, x, serr);
+  sprintf(cmdline + strlen(cmdline), " based on JPL DE%d ", swe_get_denum());
   swe_version(sout);
 #if PRINTMOD
   if (pmodel != PMODEL_SCREEN) {
@@ -593,7 +607,8 @@ int main(int argc, char *argv[])
   printf("Date: %s\tSwissEph version %s\n%s\nplanet %s\n\n", sdate, sout, cmdline, planet_name);
 #endif
   swe_set_ephe_path(ephepath);
-  swe_set_jpl_file(fname);
+  if (whicheph == SEFLG_JPLEPH)
+    swe_set_jpl_file(fname);
   iflag |= whicheph;
   if (begindate == NULL) {
     printf ("datum ?");
@@ -689,6 +704,15 @@ int main(int argc, char *argv[])
       }
       return OK;
     }
+    /* Sun-Moon parallels and anti-parallels */
+    if (do_flag & DO_SUMOPAR) {
+      tend = te + nstep;
+      if (calc_sun_moon_parallels(iflag, te, tend, tstep, serr) == ERR) {
+	fprintf(stderr, "%s\n", serr);
+	return ERR;
+      }
+      return OK;
+    }
     /* mundane aspects */
     if (do_flag & DO_ASPECTS) {
       tend = te + nstep;
@@ -755,8 +779,8 @@ int main(int argc, char *argv[])
       xel2[0] -= 2 * M_PI;
     /* other values */
     // cartesian coordinates of planet and sun
-    swi_polcart(xp2, x1);
-    swi_polcart(xs2, x2);
+    polcart(xp2, x1);
+    polcart(xs2, x2);
     for (i = 0; i <= 2; i++)
       x[i] = -x2[i] + x1[i];
     /* 'apparent' hel. distance of planet*/
@@ -800,14 +824,14 @@ int main(int argc, char *argv[])
 	  if (ipl != SE_VENUS && ipl != SE_MERCURY) {
 	    if (fabs(xel1[0]) > M_PI / 2) {
 	      is_opposition = 1;
-	      print_item("opposition", t2, x[0] * RADTODEG, x[1] * RADTODEG, HUGE);
+	      print_item("opposition", t2, x[0] * RADTODEG, x[1] * RADTODEG, HUGE, NULL);
 	    } else
-	      print_item("conjunction", t2, x[0] * RADTODEG, x[1] * RADTODEG, HUGE);
+	      print_item("conjunction", t2, x[0] * RADTODEG, x[1] * RADTODEG, HUGE, NULL);
 	  } else {
 	    if (x[3] > 0)
-	      print_item("superior conj", t2, x[0] * RADTODEG, x[1] * RADTODEG, HUGE);
+	      print_item("superior conj", t2, x[0] * RADTODEG, x[1] * RADTODEG, HUGE, NULL);
 	    else
-	      print_item("inferior conj", t2, x[0] * RADTODEG, x[1] * RADTODEG, HUGE);
+	      print_item("inferior conj", t2, x[0] * RADTODEG, x[1] * RADTODEG, HUGE, NULL);
 	  }
 	  /* planet is behind solar disk or is transiting it */
 	  for (j = 0, dt1 = tstep; j <= 5; j++, dt1 /= 3) {
@@ -825,8 +849,8 @@ int main(int argc, char *argv[])
 	      }
 	      iflgret = swe_calc(t3, (int) ipl, iflag, xp, serr);
 	      iflgret = swe_calc(t3, SE_SUN, iflag, xs, serr);
-	      swi_polcart(xp, x1);
-	      swi_polcart(xs, x2);
+	      polcart(xp, x1);
+	      polcart(xs, x2);
 	      for (i = 0; i <= 2; i++)
 		x[i] = -x2[i] + x1[i];
 	      rphel = sqrt(square_sum(x));
@@ -842,7 +866,7 @@ int main(int argc, char *argv[])
 	  if (is_opposition) {
 	    /*print_item("  maximum elong", t2, x[0] * RADTODEG, xel*RADTODEG, HUGE)*/;
 	  } else {
-	    print_item("  minimum elong", t2, x[0] * RADTODEG, xel*RADTODEG, HUGE);
+	    print_item("  minimum elong", t2, x[0] * RADTODEG, xel*RADTODEG, HUGE, NULL);
 	  }
 	  switch(ipl) {
 	    case SE_VENUS: 
@@ -861,19 +885,19 @@ int main(int argc, char *argv[])
 	      strcpy(sout, "  behind sun begin");
 	    } else {
 	      strcpy(sout, "  transit begin");
-	      print_item("  transit middle", t2, x[0] * RADTODEG, xel*RADTODEG, HUGE);
+	      print_item("  transit middle", t2, x[0] * RADTODEG, xel*RADTODEG, HUGE, NULL);
 	    }
 	    dt = sqrt(sunrad * sunrad - xel * xel);
 	    /*dt = acos(cos(sunrad) / cos(xel)); is not better */
 	    dt /= sqrt((x[3]-xs[3]) * (x[3]-xs[3]) + (x[4]-xs[4]) * (x[4]-xs[4]));
 	    iflgret = swe_calc(t2-dt, (int) ipl, iflag, x, serr);
-	    print_item(sout, t2 - dt, x[0] * RADTODEG, HUGE, HUGE);
+	    print_item(sout, t2 - dt, x[0] * RADTODEG, HUGE, HUGE, NULL);
 	    if (x[3] > 0 || ipl > SE_VENUS)
 	      strcpy(sout, "  behind sun end");
 	    else
 	      strcpy(sout, "  transit end");
 	    iflgret = swe_calc(t2+dt, (int) ipl, iflag, x, serr);
-	    print_item(sout, t2 + dt, x[0] * RADTODEG, HUGE, HUGE);
+	    print_item(sout, t2 + dt, x[0] * RADTODEG, HUGE, HUGE, NULL);
 	  }
 	}
       }
@@ -902,8 +926,8 @@ int main(int argc, char *argv[])
 	    }
 	    //iflgret = swe_calc(t3, (int) ipl, iflag, xp, serr);
 	    //iflgret = swe_calc(t3, SE_SUN, iflag, xs, serr);
-	    //swi_polcart(xp, x1);
-	    //swi_polcart(xs, x2);
+	    //polcart(xp, x1);
+	    //polcart(xs, x2);
 	    //for (i = 0; i <= 2; i++)
 	    //  x[i] = -x2[i] + x1[i];
 	    //rphel = sqrt(square_sum(x));
@@ -919,7 +943,7 @@ int main(int argc, char *argv[])
 	  t2 = t2 + dt1 + dt;
 	}
 	iflgret = swe_calc(t2, (int) ipl, iflag, x, serr);
-	print_item("greatest brilliancy", t2, x[0] * RADTODEG, HUGE, xma);
+	print_item("greatest brilliancy", t2, x[0] * RADTODEG, HUGE, xma, NULL);
       }
       l_nobrill:;
       if (!(do_flag& DO_RISE) && !(do_flag & DO_ELONG))
@@ -990,8 +1014,8 @@ int main(int argc, char *argv[])
 	  if (ipl == SE_MERCURY) {
 	    //double xx1[6], xx2[6], rh;
 	    double ma;
-	    //swi_polcart(x2, xx2);
-	    //swi_polcart(x1, xx1);
+	    //polcart(x2, xx2);
+	    //polcart(x1, xx1);
 	    //for (i = 0; i <= 2; i++)
 	    //  x[i] = -xx1[i] + xx2[i];
 	    /* 'apparent' hel. distance of planet*/
@@ -1006,7 +1030,7 @@ int main(int argc, char *argv[])
 	  if (fabs(derr) > 0.01)
 	    fprintf(stderr, "warning elongation planet %d test deviation %.3f arcsec at t=%f\n", ipl, derr * 3600, t2);
       /* end test code */
-	  print_item(sout, t2, x2[0] * RADTODEG, HUGE, HUGE);
+	  print_item(sout, t2, x2[0] * RADTODEG, HUGE, HUGE, NULL);
 	}
       }
       l_norise:;
@@ -1031,8 +1055,8 @@ int main(int argc, char *argv[])
 	    }
 	    iflgret = swe_calc(t3, (int) ipl, iflag, xp, serr);
 	    iflgret = swe_calc(t3, SE_SUN, iflag, xs, serr);
-	    swi_polcart(xp, x1);
-	    swi_polcart(xs, x2);
+	    polcart(xp, x1);
+	    polcart(xs, x2);
 	    for (i = 0; i <= 2; i++)
 	      x[i] = -x2[i] + x1[i];
 	    rphel = sqrt(square_sum(x));
@@ -1049,7 +1073,7 @@ int main(int argc, char *argv[])
 	  strcpy(sout, "evening max el");
 	else
 	  strcpy(sout, "morning max el");
-	print_item(sout, t2, x[0] * RADTODEG, xel*RADTODEG, HUGE);
+	print_item(sout, t2, x[0] * RADTODEG, xel*RADTODEG, HUGE, NULL);
       }
       l_noelong:;
       if (!(do_flag & DO_RETRO))
@@ -1078,7 +1102,7 @@ int main(int argc, char *argv[])
 	  strcpy(sout, "retrograde");
 	else
 	  strcpy(sout, "direct");
-	print_item(sout, t2, x[0] * RADTODEG, HUGE, HUGE);
+	print_item(sout, t2, x[0] * RADTODEG, HUGE, HUGE, NULL);
       }
       l_noretro:;
       if (!(do_flag & DO_APS))
@@ -1121,7 +1145,7 @@ int main(int argc, char *argv[])
 	  else
 	    strcpy(sout, "min. Earth dist.");
 	}
-	print_item(sout, t2, x[0] * RADTODEG, HUGE, x[2]);
+	print_item(sout, t2, x[0] * RADTODEG, HUGE, x[2], NULL);
       }
       l_noaps:;
       if (!(do_flag & DO_DECL))
@@ -1159,7 +1183,15 @@ int main(int argc, char *argv[])
 	} else {
 	  strcpy(sout, "min. declination.");
 	}
-	print_item(sout, t2, x[0] * RADTODEG, HUGE, xd[1] * RADTODEG);
+	print_item(sout, t2, x[0] * RADTODEG, HUGE, xd[1] * RADTODEG, NULL);
+      }
+      if (sign_change(xd1[1] ,xd2[1])) {	// declination sign change?
+	if ((nzer = find_zero(xd0[1], xd1[1], xd2[1], tstep, &dt, &dt2)) > 0) {
+	  t2 = te + dt;
+	  iflgret = swe_calc(t2, (int) ipl, iflag, x, serr);
+	  strcpy(sout, "zero declination");
+	  print_item(sout, t2, x[0] * RADTODEG, HUGE, HUGE, NULL);
+	}
       }
       l_nodecl:;
       if (!(do_flag & DO_NODE))
@@ -1172,7 +1204,7 @@ int main(int argc, char *argv[])
 	    strcpy(sout, "asc. node");
 	  else
 	    strcpy(sout, "desc. node");
-	  print_item(sout, t2, x[0] * RADTODEG, HUGE, HUGE);
+	  print_item(sout, t2, x[0] * RADTODEG, HUGE, HUGE, NULL);
 	}
       }
       l_nonode:;
@@ -1213,24 +1245,24 @@ int main(int argc, char *argv[])
 	      } else {
 		strcpy(sout, "ingress ");
 	      }
-	      print_item(sout, tx, izod, HUGE, HUGE);
+	      print_item(sout, tx, izod, HUGE, HUGE, NULL);
 	    }
 	    if (nzer == 2) {	// double crossed in 1 timestep
 	      fprintf(stderr, "warning double crossing in ingress, reduced accuracy: planet=%d, tjd1=%.8f, tjd2=%.8f\n", ipl, te + dt1, te + dt2);
 	      if (x2 > xcross) {  // retro, then direct
 		strcpy(sout, "ingress retro. ");
 		izod = (i + 11) % 12;
-		print_item(sout, te + dt1, izod, HUGE, HUGE);
+		print_item(sout, te + dt1, izod, HUGE, HUGE, NULL);
 		strcpy(sout, "ingress ");
 		izod = i % 12;
-		print_item(sout, te + dt2, izod, HUGE, HUGE);
+		print_item(sout, te + dt2, izod, HUGE, HUGE, NULL);
 	      } else {	    // direct, then retro
 		strcpy(sout, "ingress ");
 		izod = i % 12;
-		print_item(sout, te + dt1, izod, HUGE, HUGE);
+		print_item(sout, te + dt1, izod, HUGE, HUGE, NULL);
 		strcpy(sout, "ingress retro. ");
 		izod = (i + 11) % 12;
-		print_item(sout, te + dt2, izod, HUGE, HUGE);
+		print_item(sout, te + dt2, izod, HUGE, HUGE, NULL);
 	      }
 	    }
 	  }
@@ -1271,19 +1303,19 @@ int main(int argc, char *argv[])
 	      } else {
 		strcpy(sout, "ingr45 ");
 	      }
-	      print_item(sout, tx, izod, HUGE, HUGE);
+	      print_item(sout, tx, izod, HUGE, HUGE, NULL);
 	    }
 	    if (nzer == 2) {	// double crossed in 1 timestep
 	      if (x2 > xcross) {  // retro, then direct
 		strcpy(sout, "ingr45 retro. ");
-		print_item(sout, te + dt1, izod, HUGE, HUGE);
+		print_item(sout, te + dt1, izod, HUGE, HUGE, NULL);
 		strcpy(sout, "ingr45 ");
-		print_item(sout, te + dt2, izod, HUGE, HUGE);
+		print_item(sout, te + dt2, izod, HUGE, HUGE, NULL);
 	      } else {	    // direct, then retro
 		strcpy(sout, "ingr45 ");
-		print_item(sout, te + dt1, izod, HUGE, HUGE);
+		print_item(sout, te + dt1, izod, HUGE, HUGE, NULL);
 		strcpy(sout, "ingr45 retro. ");
-		print_item(sout, te + dt2, izod, HUGE, HUGE);
+		print_item(sout, te + dt2, izod, HUGE, HUGE, NULL);
 	      }
 	    }
 	  }
@@ -1337,14 +1369,14 @@ l_phase:
 	      iflgret = swe_calc(t2, (int) SE_MOON, iflag, xm, serr);
 	      lphase = xm[0] * RADTODEG;
 	    }
-	    print_item(sout, t2, new_phase, lphase, HUGE);
+	    print_item(sout, t2, new_phase, lphase, HUGE, NULL);
 	  }
 	}
       }
     }
     if (0 && (iflgret & whicheph) == 0) {
       sprintf(sout, "ephemeris %d", iflgret & SEFLG_EPHMASK);
-      print_item(sout, HUGE, -1, HUGE, HUGE);
+      print_item(sout, HUGE, -1, HUGE, HUGE, NULL);
     }
   }
   /* close open files and free allocated space */
@@ -1427,7 +1459,7 @@ static int print_motab(void)
  * if delon or dmag are HUGE, they are not printed.
  * if global azn > 0, use local timezone
  */
-static void print_item(char *s, double teph, double dpos, double delon, double dmag)
+static void print_item(char *s, double teph, double dpos, double delon, double dmag, char *sappend)
 {
   static char smag[AS_MAXCH], sout[4 * AS_MAXCH], serr[AS_MAXCH];
   int mout, dout, yout, hour, min, sec, izod;
@@ -1439,6 +1471,7 @@ static void print_item(char *s, double teph, double dpos, double delon, double d
   AS_BOOL is_ingr45;
   AS_BOOL is_phase;
   AS_BOOL is_decl;
+  AS_BOOL is_sumopar;
   AS_BOOL is_retro = FALSE;
   char sign_deg[30];
   static AS_BOOL cycle_has_started = FALSE;
@@ -1469,6 +1502,7 @@ static void print_item(char *s, double teph, double dpos, double delon, double d
     cycle_has_started = TRUE;
   } else if (!cycle_has_started)
     return;
+  is_sumopar =  (strncmp(s, "sumopar", 7) == 0);
   is_ingress =  (strncmp(s, "ingr", 4) == 0);
   is_ingr45 =  (strncmp(s, "ingr45", 6) == 0);
   is_phase =  (strncmp(s, "phas", 4) == 0);
@@ -1529,6 +1563,7 @@ static void print_item(char *s, double teph, double dpos, double delon, double d
       sprintf(smag, "    %.1fm", dmag);
     } else if (is_decl) {
       sprintf(smag, "%s ", dms(dmag, BIT_DECL|BIT_ROUND_SEC));
+    } else if (is_sumopar) {
     } else {
       if (output_extra_prec)
 	sprintf(smag, "   %8.13f AU", dmag);
@@ -1550,14 +1585,14 @@ static void print_item(char *s, double teph, double dpos, double delon, double d
     prev_yout = yout;
     return;
   }
-  if (is_ingress || is_phase)
+  if (is_ingress || is_phase || is_sumopar)
     strcpy(s, " ");
   if (pmodel == PMODEL_SCREEN) {
     if (strncmp(s, "superior", 8) == 0)
       putchar('\n');
     else if (ipl > SE_VENUS && strncmp(s, "conj", 4) == 0)
       putchar('\n');
-    if (!(is_ingress || is_phase))
+    if (!(is_ingress || is_phase|| is_sumopar))
       printf("%-20s%s", s, gap);
     if (date_gap) {
       if (do_round_min)
@@ -1574,7 +1609,6 @@ static void print_item(char *s, double teph, double dpos, double delon, double d
 	printf("%02d %s %2d %s %02d:%02d:%02d ",
 	       yout, month_nam[mout], dout, jul, hour, min, sec);
     } 
-
     if (show_jd)
       printf("%sjd=%.8lf", gap, teph);
 #if PRINTMOD
@@ -1614,6 +1648,8 @@ static void print_item(char *s, double teph, double dpos, double delon, double d
 	printf("%s", dms(delon, BIT_ZODIAC|BIT_ROUND_SEC));
 	delon = HUGE;
       }
+    } else if (is_sumopar) {
+      printf("%s%s", gap, sappend);
     } else {
       printf("%s", dms(dpos, BIT_ZODIAC|BIT_ROUND_SEC));
     }
@@ -1796,7 +1832,7 @@ static void print_item(char *s, double teph, double dpos, double delon, double d
     PrintLn();
     line_count++;
   }
-# endif
+#endif
 }
 
 static char *dms(double x, int iflag)
@@ -1939,6 +1975,22 @@ static int find_maximum(double y00, double y11, double y2, double dx,
   *dxret = (x - 1) * dx;
   *yret = y;
   return OK;
+}
+
+/* conversion from polar (l[3], radians) to cartesian coordinates (x[3]).
+ * x = l is allowed.
+ * Copy of swi_polcart() in swephlib.c, which the Windows DLL does not export. */
+static void polcart(double *l, double *x)
+{
+  double xx[3];
+  double cosl1;
+  cosl1 = cos(l[1]);
+  xx[0] = l[2] * cosl1 * cos(l[0]);
+  xx[1] = l[2] * cosl1 * sin(l[0]);
+  xx[2] = l[2] * sin(l[1]);
+  x[0] = xx[0];
+  x[1] = xx[1];
+  x[2] = xx[2];
 }
 
 // stuff from old swevents.c
@@ -2589,7 +2641,8 @@ int32 calc_mundane_aspects(int32 iflag, double tjd0, double tjde, double tstep,
     }
   }
   fclose(fpout);
-  read_sweasp_dat(foutnam);
+  if (verbose)
+    read_sweasp_dat(foutnam);
 	//if (get_crossings(iflag, t, tstep, ipl1, ipl2, x1, x2, sasp, pev, serr) == ERR)
   return OK;
 }
@@ -2845,6 +2898,319 @@ int32 calc_all_crossings(
       return ERR;
     break;
   }
+  return OK;
+}
+
+/*
+ * Sun-Moon parallels and anti-parallels (option -dosumopar)
+ * parallel:      declination of Moon == declination of Sun
+ * anti-parallel: declination of Moon == - declination of Sun
+ * The search function is f = decl(Moon) - decl(Sun) for parallels,
+ * f = decl(Moon) + decl(Sun) for anti-parallels.
+ * The algorithm finds
+ * 1. exact parallels (f = 0)
+ * 2. moments when the orb SUMOPAR_ORB is entered or left (f = -orb, +orb)
+ * 3. near parallels with |f| < orb that do not become exact
+ *    (time of smallest |f|; reported with orb=)
+ * stdout: list of exact parallels and anti-parallels
+ * stderr (only with -v): summary like -doasp, with orb and times of entering and
+ *         leaving the orb (JD UT), including near parallels
+ */
+#define SUMOPAR_ORB	1.0	/* degrees */
+#define SUMOPAR_STEP	0.1	/* maximum step width in days */
+#define SUMOPAR_NEVINIT	1000
+#define SUMOPAR_PAR	0
+#define SUMOPAR_APAR	1
+
+struct sumopar_ev {
+  double tjd;	/* TT */
+  int ityp;	/* SUMOPAR_PAR or SUMOPAR_APAR */
+  int iorb;	/* -1, 0, 1: f = iorb * SUMOPAR_ORB */
+  double dorb;	/* 0 if exact; for near parallels, smallest f */
+  int entering;	/* orb crossings only: 1 if orb is entered */
+  double dsun, dmoon;	/* declinations */
+};
+
+static char *sumopar_nam[] = {"par", "apar"};
+
+static int32 sumopar_decl(double tjd, int32 iflag, double *dsun, double *dmoon, char *serr)
+{
+  double x[6];
+  if (call_swe_calc(tjd, SE_SUN, iflag, NULL, x, serr) < 0)
+    return ERR;
+  *dsun = x[1];
+  if (call_swe_calc(tjd, SE_MOON, iflag, NULL, x, serr) < 0)
+    return ERR;
+  *dmoon = x[1];
+  return OK;
+}
+
+static double sumopar_f(int ityp, double dsun, double dmoon)
+{
+  if (ityp == SUMOPAR_PAR)
+    return dmoon - dsun;
+  return dmoon + dsun;
+}
+
+/* function value at tjd, shifted by the orb offset */
+static int32 sumopar_g(double tjd, int32 iflag, int ityp, int iorb, double *g, char *serr)
+{
+  double ds, dm;
+  if (sumopar_decl(tjd, iflag, &ds, &dm, serr) == ERR)
+    return ERR;
+  *g = sumopar_f(ityp, ds, dm) - iorb * SUMOPAR_ORB;
+  return OK;
+}
+
+/* bisection: zero of g between ta and tb; ga and gb have different signs */
+static int32 sumopar_bisect(double ta, double tb, double ga, int32 iflag, int ityp, int iorb, double *tret, char *serr)
+{
+  double tm, gm;
+  while (tb - ta > HUNDTHOFSEC) {
+    tm = (ta + tb) / 2.0;
+    if (sumopar_g(tm, iflag, ityp, iorb, &gm, serr) == ERR)
+      return ERR;
+    if ((gm >= 0) == (ga >= 0)) {
+      ta = tm;
+      ga = gm;
+    } else {
+      tb = tm;
+    }
+  }
+  *tret = (ta + tb) / 2.0;
+  return OK;
+}
+
+/* golden section search for minimum (isgn = 1) or maximum (isgn = -1)
+ * of g between ta and tb */
+static int32 sumopar_extremum(double ta, double tb, int isgn, int32 iflag, int ityp, int iorb, double *tret, double *gret, char *serr)
+{
+  double r = (sqrt(5.0) - 1) / 2.0;
+  double tc, td, gc, gd;
+  tc = tb - r * (tb - ta);
+  td = ta + r * (tb - ta);
+  if (sumopar_g(tc, iflag, ityp, iorb, &gc, serr) == ERR)
+    return ERR;
+  if (sumopar_g(td, iflag, ityp, iorb, &gd, serr) == ERR)
+    return ERR;
+  while (tb - ta > TENTHOFSEC) {
+    if (isgn * gc < isgn * gd) {
+      tb = td;
+      td = tc;
+      gd = gc;
+      tc = tb - r * (tb - ta);
+      if (sumopar_g(tc, iflag, ityp, iorb, &gc, serr) == ERR)
+	return ERR;
+    } else {
+      ta = tc;
+      tc = td;
+      gc = gd;
+      td = ta + r * (tb - ta);
+      if (sumopar_g(td, iflag, ityp, iorb, &gd, serr) == ERR)
+	return ERR;
+    }
+  }
+  *tret = (ta + tb) / 2.0;
+  return sumopar_g(*tret, iflag, ityp, iorb, gret, serr);
+}
+
+static int sumopar_compare(const struct sumopar_ev *a1, const struct sumopar_ev *a2)
+{
+  if (a1->tjd > a2->tjd)
+    return 1;
+  if (a1->tjd < a2->tjd)
+    return -1;
+  return 0;
+}
+
+static int32 sumopar_add(struct sumopar_ev **ppev, int *nev, int *nevmax, double tjd, int ityp, int iorb, double dorb, double fleft, double fright, int32 iflag, char *serr)
+{
+  struct sumopar_ev *pe;
+  if (*nev >= *nevmax) {
+    *nevmax *= 2;
+    if ((pe = (struct sumopar_ev *) realloc(*ppev, *nevmax * sizeof(struct sumopar_ev))) == NULL) {
+      strcpy(serr, "could not allocate structure for parallels");
+      return ERR;
+    }
+    *ppev = pe;
+  }
+  pe = *ppev + *nev;
+  pe->tjd = tjd;
+  pe->ityp = ityp;
+  pe->iorb = iorb;
+  pe->dorb = dorb;
+  pe->entering = (fabs(fleft) > fabs(fright));
+  if (sumopar_decl(tjd, iflag, &pe->dsun, &pe->dmoon, serr) == ERR)
+    return ERR;
+  (*nev)++;
+  return OK;
+}
+
+static char *sumopar_date(double tjd)
+{
+  static char s[AS_MAXCH];
+  int jyear, jmon, jday;
+  double jut;
+  tjd -= swe_deltat(tjd);  /* now we have UT */
+  swe_revjul(tjd, 1, &jyear, &jmon, &jday, &jut);
+  sprintf(s, "%d/%02d/%02d %s", jyear, jmon, jday, hms(jut, BIT_LZEROES));
+  return s;
+}
+
+/* declination as N20 12'32" or S02 03'34" (with degree sign) */
+static char *sumopar_decl_str(double d)
+{
+  static char s[AS_MAXCH];
+  int kdeg, kmin, ksec;
+  char c = 'N';
+  if (d < 0) {
+    c = 'S';
+    d = -d;
+  }
+  ksec = (int) floor(d * 3600 + 0.5);
+  kdeg = ksec / 3600;
+  kmin = (ksec - kdeg * 3600) / 60;
+  ksec = ksec % 60;
+  sprintf(s, "%c%02d%s%02d'%02d\"", c, kdeg, ODEGREE_STRING, kmin, ksec);
+  return s;
+}
+
+static void sumopar_print_summary(struct sumopar_ev *pe, double tjd_pre, double tjd_post)
+{
+  if (tjd_pre != 0) tjd_pre -= swe_deltat(tjd_pre);
+  if (tjd_post != 0) tjd_post -= swe_deltat(tjd_post);
+  fprintf(stderr, "%s: Sun - Moo %s, orb=%.4f, %.5f, %.5f, %.5f, decl Sun=%.4f Moo=%.4f\n", sumopar_date(pe->tjd), sumopar_nam[pe->ityp], pe->dorb, pe->tjd - swe_deltat(pe->tjd), tjd_pre, tjd_post, pe->dsun, pe->dmoon);
+}
+
+static int32 calc_sun_moon_parallels(int32 iflag, double tjd0, double tjde, double tstep, char *serr)
+{
+  int32 iflagp;
+  int i, ityp, iorb, isgn;
+  int nev = 0, nevmax = SUMOPAR_NEVINIT;
+  double h, t, ds, dm, tret, tret2, tm, gm;
+  double tt[3], g[3], f[2][3];
+  double tjd_pre[2] = {0, 0};
+  int npend[2] = {0, 0}, ipend[2][20];
+  struct sumopar_ev *pev, *pe;
+  char sout[AS_MAXCH];
+  char sappend[AS_MAXCH];
+  /* equatorial coordinates in degrees; ephemeris as for -doasp,
+   * but with nutation (true declination of date) */
+  iflagp = (iflag & ~(SEFLG_RADIANS|SEFLG_EPHMASK|SEFLG_SPEED|SEFLG_HELCTR|SEFLG_BARYCTR|SEFLG_SIDEREAL));
+  iflagp |= SEFLG_SWIEPH | SEFLG_EQUATORIAL;
+  h = tstep;
+  if (h <= 0 || h > SUMOPAR_STEP)
+    h = SUMOPAR_STEP;
+  if ((pev = (struct sumopar_ev *) calloc((size_t) nevmax, sizeof(struct sumopar_ev))) == NULL) {
+    strcpy(serr, "could not allocate structure for parallels");
+    return ERR;
+  }
+  /* we start one step before tjd0, so that the first interval checked
+   * is [tjd0, tjd0 + h] */
+  for (i = 0; i < 3; i++) {
+    tt[i] = tjd0 + (i - 1) * h;
+    if (sumopar_decl(tt[i], iflagp, &ds, &dm, serr) == ERR)
+      return ERR;
+    for (ityp = 0; ityp < 2; ityp++)
+      f[ityp][i] = sumopar_f(ityp, ds, dm);
+  }
+  while (tt[1] < tjde) {
+    /* intervals [tt[1], tt[2]] */
+    for (ityp = 0; ityp < 2; ityp++) {
+      for (iorb = -1; iorb <= 1; iorb++) {
+	for (i = 0; i < 3; i++)
+	  g[i] = f[ityp][i] - iorb * SUMOPAR_ORB;
+	/* crossing within [tt[1], tt[2]] */
+	if ((g[1] >= 0) != (g[2] >= 0)) {
+	  if (sumopar_bisect(tt[1], tt[2], g[1], iflagp, ityp, iorb, &tret, serr) == ERR)
+	    return ERR;
+	  if (sumopar_add(&pev, &nev, &nevmax, tret, ityp, iorb, 0, f[ityp][1], f[ityp][2], iflagp, serr) == ERR)
+	    return ERR;
+	  continue;
+	}
+	if ((g[0] >= 0) != (g[1] >= 0))
+	  continue;
+	/* no crossing at the sample points; if g[1] is a minimum or
+	 * maximum, there can be two crossings within [tt[0], tt[2]]
+	 * or a near parallel */
+	if (g[1] < g[0] && g[1] < g[2])
+	  isgn = 1;
+	else if (g[1] > g[0] && g[1] > g[2])
+	  isgn = -1;
+	else
+	  continue;
+	/* g moves away from zero at its extremum */
+	if ((g[1] > 0 && isgn == -1) || (g[1] < 0 && isgn == 1))
+	  continue;
+	if (sumopar_extremum(tt[0], tt[2], isgn, iflagp, ityp, iorb, &tm, &gm, serr) == ERR)
+	  return ERR;
+	if ((gm >= 0) != (g[1] >= 0)) {
+	  /* two crossings */
+	  if (sumopar_bisect(tt[0], tm, g[0], iflagp, ityp, iorb, &tret, serr) == ERR)
+	    return ERR;
+	  if (sumopar_bisect(tm, tt[2], gm, iflagp, ityp, iorb, &tret2, serr) == ERR)
+	    return ERR;
+	  if (tret >= tjd0 && tret < tjde)
+	    if (sumopar_add(&pev, &nev, &nevmax, tret, ityp, iorb, 0, f[ityp][0], gm + iorb * SUMOPAR_ORB, iflagp, serr) == ERR)
+	      return ERR;
+	  if (tret2 >= tjd0 && tret2 < tjde)
+	    if (sumopar_add(&pev, &nev, &nevmax, tret2, ityp, iorb, 0, gm + iorb * SUMOPAR_ORB, f[ityp][2], iflagp, serr) == ERR)
+	      return ERR;
+	} else if (iorb == 0 && fabs(gm) < SUMOPAR_ORB && tm >= tjd0 && tm < tjde) {
+	  /* near parallel */
+	  if (sumopar_add(&pev, &nev, &nevmax, tm, ityp, iorb, gm, 0, 0, iflagp, serr) == ERR)
+	    return ERR;
+	}
+      }
+    }
+    /* next step */
+    t = tt[2] + h;
+    if (sumopar_decl(t, iflagp, &ds, &dm, serr) == ERR)
+      return ERR;
+    for (i = 0; i < 2; i++)
+      tt[i] = tt[i + 1];
+    tt[2] = t;
+    for (ityp = 0; ityp < 2; ityp++) {
+      for (i = 0; i < 2; i++)
+	f[ityp][i] = f[ityp][i + 1];
+      f[ityp][2] = sumopar_f(ityp, ds, dm);
+    }
+  }
+  qsort((void *) pev, (size_t) nev, sizeof(struct sumopar_ev),
+	(int (*)(const void *, const void *))(sumopar_compare));
+  /* list of exact parallels and anti-parallels */
+  for (pe = pev; pe - pev < nev; pe++) {
+    if (pe->iorb != 0 || pe->dorb != 0)
+      continue;
+    strcpy(sout, "sumopar");
+    sprintf(sappend, "Sun %s Moon %c %s", sumopar_decl_str(pe->dsun), pe->dmoon >= 0 ? 'N' : 'S', pe->ityp == SUMOPAR_PAR ? "parallel" : "anti-parallel");
+    print_item(sout, pe->tjd, 0, HUGE, HUGE, sappend);
+  }
+  /* summary of exact and near parallels, with times of entering
+   * (pre-orb) and leaving (post-orb) the orb, all as JD UT;
+   * 0 if outside the time range */
+  if (!verbose)
+    nev = 0;
+  for (pe = pev; pe - pev < nev; pe++) {
+    ityp = pe->ityp;
+    if (pe->iorb == 0) {
+      if (npend[ityp] < 20)
+	ipend[ityp][npend[ityp]++] = (int) (pe - pev);
+    } else if (pe->entering) {
+      tjd_pre[ityp] = pe->tjd;
+    } else {
+      for (i = 0; i < npend[ityp]; i++)
+	sumopar_print_summary(pev + ipend[ityp][i], tjd_pre[ityp], pe->tjd);
+      npend[ityp] = 0;
+      tjd_pre[ityp] = 0;
+    }
+  }
+  /* parallels still within orb at end of time range */
+  for (ityp = 0; ityp < 2; ityp++) {
+    for (i = 0; i < npend[ityp]; i++)
+      sumopar_print_summary(pev + ipend[ityp][i], tjd_pre[ityp], 0);
+  }
+  free(pev);
   return OK;
 }
 

@@ -168,7 +168,6 @@
     text-decoration: underline solid #58a6ff; }
   #error { color: #f85149; margin-top: 10px; font-size: 14px; min-height: 1.2em; }
   #warn { color: #d29922; margin-top: 8px; font-size: 14px; }
-  #fallback { display: none; margin-top: 10px; }
   #log {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 12px; color: #8b949e; background: #0d1117;
@@ -681,9 +680,6 @@
     </div>
     <div id="error"></div>
     <div id="warn"></div>
-    <div id="fallback">
-      <button id="moshier" class="ghost">Calculate with built-in Moshier ephemeris instead</button>
-    </div>
     <div id="log"></div>
 </aside>
 <main>
@@ -745,13 +741,6 @@
             <input id="asp-end-h" type="hidden">
             <input id="asp-end-mi" type="hidden">
           </div>
-        </div>
-        <div class="field">
-          <label for="asp-engine">Ephemeris</label>
-          <select id="asp-engine">
-            <option value="swiss">Swiss Ephemeris</option>
-            <option value="moshier">Moshier (built-in)</option>
-          </select>
         </div>
       </div>
       <div class="field">
@@ -822,13 +811,6 @@
             <input id="stn-end-mi" type="hidden">
           </div>
         </div>
-        <div class="field">
-          <label for="stn-engine">Ephemeris</label>
-          <select id="stn-engine">
-            <option value="swiss">Swiss Ephemeris</option>
-            <option value="moshier">Moshier (built-in)</option>
-          </select>
-        </div>
       </div>
       <div class="field">
         <div class="rowhead"><label>Planets</label>
@@ -886,13 +868,6 @@
             <input id="ing-end-mi" type="hidden">
           </div>
         </div>
-        <div class="field">
-          <label for="ing-engine">Ephemeris</label>
-          <select id="ing-engine">
-            <option value="swiss">Swiss Ephemeris</option>
-            <option value="moshier">Moshier (built-in)</option>
-          </select>
-        </div>
       </div>
       <div class="field">
         <div class="rowhead"><label>Bodies</label>
@@ -946,18 +921,18 @@
     D12/D9 lordship over the other classical planets, the angles and the lots,
     plus whole-sign houses ruled.</p>
     <h2>Data</h2>
-    <p>Ephemeris files (.se1) are fetched on demand from
-    <a href="https://github.com/aloistr/swisseph/tree/master/ephe">aloistr/swisseph</a>
+    <p>Ephemeris files (.se3) are fetched on demand from the pinned
+    <a href="https://github.com/aloistr/swisseph3/tree/v3.02.00/ephe">Swiss Ephemeris 3.02.00 release</a>
     and cached in your browser (IndexedDB) — nothing leaves your machine.
     City data &copy; GeoNames (CC-BY).</p>
     <h2>License</h2>
     <p>The planetary engine is the <a href="https://www.astro.com/swisseph/">Swiss Ephemeris</a>
-    C library &copy; 1997&ndash;2021 Astrodienst AG, used here under the
+    3.02.00 C library &copy; Astrodienst AG, used here under the
     <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU Affero General Public License v3</a>;
     Trigon&rsquo;s own code is licensed under the same terms.
     Complete corresponding source (C sources, Emscripten build script, app sources, data generators):
     <a href="./source/trigon-source.zip">trigon-source.zip</a>.
-    Upstream ephemeris source: <a href="https://github.com/aloistr/swisseph">aloistr/swisseph</a>.</p>
+    Upstream ephemeris source: <a href="https://github.com/aloistr/swisseph3">aloistr/swisseph3</a>.</p>
   </footer>
 </main>
 <button id="input-fab" type="button" aria-controls="input-card" aria-expanded="false" aria-label="Show input panel">&#9776;</button>

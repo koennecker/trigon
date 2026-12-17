@@ -23,17 +23,17 @@ function stubStorage() {
 describe('update', () => {
   it('merges a patch and returns the keys that actually changed', () => {
     update({ out: null, metaStamp: '' });
-    const changed = update({ out: [1, 2], metaStamp: 'm', useSwiss: true });
+    const changed = update({ out: [1, 2], metaStamp: 'm', syzygyLon: null });
     assert.deepEqual(changed.sort(), ['metaStamp', 'out']);
     assert.deepEqual(S.out, [1, 2]);
     assert.equal(S.metaStamp, 'm');
     update({ out: null, metaStamp: '' });
   });
   it('a key written with its current value counts as unchanged', () => {
-    update({ useSwiss: true });
-    assert.deepEqual(update({ useSwiss: true }), []);
-    assert.deepEqual(update({ useSwiss: false }), ['useSwiss']);
-    update({ useSwiss: true });
+    update({ syzygyLon: 10 });
+    assert.deepEqual(update({ syzygyLon: 10 }), []);
+    assert.deepEqual(update({ syzygyLon: 11 }), ['syzygyLon']);
+    update({ syzygyLon: null });
   });
   it('notifies only subscribers of changed keys, synchronously', () => {
     const seen = [];

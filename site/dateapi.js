@@ -11,8 +11,8 @@
 
 import { jdFromCal, calFromJd } from './search.js';
 
-// 12999 BCE: deepest clean year boundary inside the Swiss .se1 back-catalog.
-// seplm132.se1's data starts 13000 BCE Aug 10 (Ephemeris Time); Delta-T is
+// 12999 BCE: deepest clean year boundary inside the Swiss .se3 back-catalog.
+// seplm132.se3's data starts 13000 BCE Aug 10 (Ephemeris Time); Delta-T is
 // ~+8.4 days there, so 12999 BCE Jan 1 clears it with ~150 days of margin.
 export const BCE_MIN_ASTRO = -12998;
 export const CE_MAX_YEAR = 9999;

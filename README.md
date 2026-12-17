@@ -1,7 +1,8 @@
 # Trigon
 
 The Swiss Ephemeris C library running locally in your browser via WebAssembly.
-No server, no API calls for computation — `.se1` ephemeris files and the city
+No server, no API calls for computation — `.se3` ephemeris files (one per
+600 years, from the pinned Swiss Ephemeris 3.02.00 release) and the city
 gazetteer are fetched on demand and cached in IndexedDB.
 
 **Live:** https://trigon.pages.dev
@@ -62,7 +63,7 @@ file.
 
 | Variable           | Default                           | Used by            |
 |--------------------|-----------------------------------|--------------------|
-| `TRIGON_EPHE_DIR`  | `<repo>/ephe`                     | `ref.py` — Swiss `.se1` dir for the pyswisseph cross-check |
+| `TRIGON_EPHE_DIR`  | `<repo>/ephe`                     | `ref.py` — Swiss `.se3` dir for the pyswisseph3 cross-check |
 | `E2E_SITE_DIR`     | `<repo>/site`                     | `e2e/` — app dir the local suites serve |
 | `E2E_LIVE_URL`     | `https://trigon.pages.dev`        | `e2e/` — deployed URL for the `*_live.py` scripts |
 | `E2E_CHROME_PATH`  | Playwright's bundled Chromium     | `e2e/` — Chromium executable |
@@ -106,13 +107,14 @@ site/               The app — this is what gets deployed, verbatim.
   dignities.js             Decans, bounds, triplicities, D12/D9
   format.js dateapi.js     Formatting; hand-rolled BCE-safe dates
   data/cities.json         64k-city gazetteer (built from data/)
+  data/sefstars.txt        Fixed-star catalogue (pinned 3.02.00 copy)
   source/trigon-source.zip AGPL Corresponding Source bundle
   test/                    Node unit tests
 env.sh              Centralized env loader (sources .env, exports defaults).
 .env.sample         Documented env vars with dummy values (copy to .env).
 swe_wrap.c            Thin C bridge exposing chart_compute() to JS.
-src_repo/             Vendored upstream Swiss Ephemeris C sources
-                      (build input for swe.wasm; see build.sh).
+src_repo/             Vendored Swiss Ephemeris 3.02.00 C sources
+                      (build input for swe.wasm; see src_repo/VENDORING.md).
 data/                 Gazetteer source: build_cities.py + README.
                       Raw GeoNames dumps are re-fetchable (see data/README.md)
                       and not tracked.
@@ -120,7 +122,7 @@ proto/                Python/JS prototypes — math is verified here first.
 perf/                 perf_run.py + JOURNAL.md (per-deploy measurements).
 e2e/                  61 Playwright E2E suites + harness.py (env shims),
                       relay.py, run.sh. See e2e/README.md.
-ephe/                 Local .se1 cache for builds/tests (gitignored).
+ephe/                 Local .se3 cache for builds/tests (gitignored).
 ```
 
 Every directory above with its own purpose carries an exhaustive `README.md`
@@ -129,6 +131,5 @@ ships alongside the code, on top of testing.
 
 ## Notes
 
-- BCE dates use Local Mean Time and require Swiss `.se1` files (no Moshier
-  fallback); coverage floor is 12999 BCE.
-- Sky tab star data (`sefstars.txt`) is fetched at runtime and cached.
+- BCE dates use Local Mean Time; coverage floor is 12999 BCE.
+- Sky tab star data (`site/data/sefstars.txt`) ships with the site.

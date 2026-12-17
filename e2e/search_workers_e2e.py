@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """E2E for parallel Web-Worker search + time-boxed inline search.
 
-- A long aspect search (1900-2100, all bodies, Moshier) runs on workers
+- A long aspect search (2000-2021, all bodies) runs on workers
   and produces exactly the same result count as the same search with
   hardwareConcurrency forced to 1 (inline path).
 - A long ingress search (Moon, 2000-2020) likewise matches inline.
@@ -42,10 +42,9 @@ try:
         def row_count(sel):
             return page.locator(sel + " table tbody tr").count()
 
-        def run_aspects(engine="moshier"):
+        def run_aspects():
             page.click('[data-tab="aspects"]')
             page.wait_for_selector("#panel-aspects", state="visible")
-            page.select_option("#asp-engine", engine)
             for i in range(11):
                 cb = page.locator(f"#asp-b{i}")
                 if not cb.is_checked():
@@ -91,7 +90,6 @@ try:
         page.reload(wait_until="networkidle")
         page.wait_for_selector("[data-tab=table]", state="visible")
         page.click('[data-tab="aspects"]')
-        page.select_option("#asp-engine", "moshier")
         for i in range(11):
             cb = page.locator(f"#asp-b{i}")
             if not cb.is_checked():

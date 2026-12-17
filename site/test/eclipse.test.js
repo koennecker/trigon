@@ -1,6 +1,6 @@
 // Tests for the idiosyncratic Sun-Moon eclipse check.
 //
-// Integration: real swe.wasm (_eclipse_at_syzygy) + real .se1 files,
+// Integration: real swe.wasm (_eclipse_at_syzygy) + real .se3 file,
 // driving the same aspectRoots -> eclipseAtSyzygy path the Aspects tab
 // uses. Census over 2024-2025: every new/full moon is classified, exactly
 // the 8 known eclipses of those two years are found with exact types, and
@@ -10,7 +10,7 @@
 // Pure unit tests for eclipseKind/syzygyName are at the bottom.
 //
 // Run: node --test test/eclipse.test.js  (from site/)
-// Test data: test/data/{sepl_18,semo_18}.se1 (see test/data/README).
+// Test data: test/data/sepl_18.se3 (see test/data/README).
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -64,7 +64,7 @@ describe('eclipseKind / syzygyName (pure)', () => {
   });
 });
 
-describe('eclipse census 2024-2025 (real WASM + .se1)', () => {
+describe('eclipse census 2024-2025 (real WASM + .se3)', () => {
   let mod, eph;
   // [{ jd, isFull, check: { eclipse, type, jdMax } }]
   let syzygies = [];
@@ -77,10 +77,10 @@ describe('eclipse census 2024-2025 (real WASM + .se1)', () => {
     });
     try { mod.FS.mkdir('/ephe'); } catch (e) { /* exists */ }
     mod.ccall('swe_set_ephe_path', null, ['string'], ['/ephe']);
-    for (const n of ['sepl_18.se1', 'semo_18.se1'])
-      mod.FS.writeFile('/ephe/' + n, await readFile(new URL(n, dataDir)));
+    mod.FS.writeFile('/ephe/sepl_18.se3',
+      await readFile(new URL('sepl_18.se3', dataDir)));
 
-    eph = ephProvider(mod, true, 0b11); // Sun + Moon, Swiss
+    eph = ephProvider(mod, 0b11); // Sun + Moon
     const jd0 = jdFromCal(2024, 1, 1, 0.0), jd1 = jdFromCal(2026, 1, 1, 0.0);
     const step = aspectGridStep([0, 1]);
     const n = Math.ceil((jd1 - jd0) / step);
@@ -89,7 +89,7 @@ describe('eclipse census 2024-2025 (real WASM + .se1)', () => {
       grid.push({ jd: k === n ? jd1 : jd0 + k * step, ...eph(k === n ? jd1 : jd0 + k * step) });
     for (const [target, isFull] of [[0, false], [180, true]]) {
       for (const jd of aspectRoots(grid, eph, 0, 1, target))
-        syzygies.push({ jd, isFull, check: eclipseAtSyzygy(mod, jd, isFull, true) });
+        syzygies.push({ jd, isFull, check: eclipseAtSyzygy(mod, jd, isFull) });
     }
     syzygies.sort((a, b) => a.jd - b.jd);
   });

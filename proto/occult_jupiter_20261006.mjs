@@ -2,22 +2,24 @@
 // cross-check the article's Eastern/Mountain times via New York, scan for the
 // next North-America-visible lunar occultation of Jupiter (article: not until
 // 2034), and check Draconids/new-Moon context for Oct 8-9.
-// Uses real swe.wasm (Moshier). Geocentric apparent positions from
+// Uses real swe.wasm (sepl_18.se3 staged). Geocentric apparent positions from
 // _chart_compute; topocentric correction for the Moon done in JS
 // (lunar parallax ~1 deg shifts contacts by up to ~2 h vs geocentric).
 import SweModule from '../site/swe.js';
 import { computeChart } from '../site/ephe.js';
 import { ephProvider } from '../site/ephe.js';
 import { jdFromCal, calFromJd, wrap180, refineRoot, syzygiesAround } from '../site/search.js';
+import { stageEphe } from './stage_ephe.mjs';
 
 const mod = await SweModule();
+await stageEphe(mod);
 const D2R = Math.PI / 180, R2D = 180 / Math.PI;
 const AU_KM = 149597870.7, MOON_R_KM = 1737.4;
 
 // --- chart helper: geocentric apparent lon/lat/dist/dec/mag -----------------
 function chart(jd) {
   const c = calFromJd(jd);
-  const out = computeChart(mod, c.y, c.mo, c.d, c.hourUT, 0, 0, false);
+  const out = computeChart(mod, c.y, c.mo, c.d, c.hourUT, 0, 0);
   const body = i => {
     const b = 6 * i;
     return { lon: out[b], lat: out[b + 1], dist: out[b + 2], dec: out[b + 4], mag: out[b + 5] };
@@ -138,7 +140,7 @@ for (const P of [PHX, NYC]) {
 
 // --- next North-America-visible lunar occultation of Jupiter -----------------
 console.log('\n=== Next NA-visible Moon-occults-Jupiter (geocentric scan, then city check) ===');
-const eph = ephProvider(mod, false, (1 << 1) | (1 << 5)); // Moon + Jupiter lon/spd
+const eph = ephProvider(mod, (1 << 1) | (1 << 5)); // Moon + Jupiter lon/spd
 const cities = [
   { n: 'Phoenix', lat: 33.45, lonE: -112.07 }, { n: 'Los Angeles', lat: 34.05, lonE: -118.24 },
   { n: 'Chicago', lat: 41.88, lonE: -87.63 }, { n: 'New York', lat: 40.71, lonE: -74.01 },
@@ -213,7 +215,7 @@ console.log('\n=== Phoenix Moon rise Oct 6 ===');
 // --- Draconids + new Moon context --------------------------------------------
 console.log('\n=== Draconids peak Oct 8-9 (Phoenix) ===');
 {
-  const eph2 = ephProvider(mod, false, 0b11); // Sun + Moon
+  const eph2 = ephProvider(mod, 0b11); // Sun + Moon
   const grid = [];
   for (let jd = jdFromCal(2026, 10, 1, 0); jd <= jdFromCal(2026, 10, 22, 0); jd += 5)
     grid.push({ jd, ...eph2(jd) });

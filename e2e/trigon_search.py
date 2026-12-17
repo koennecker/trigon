@@ -61,7 +61,6 @@ try:
         fill_dt(page, "asp-end", "2045-12-31T23:59")  # 4017 days, would have been rejected
         page.click("#asp-tnone"); page.check("#asp-t0")       # conjunction only
         page.click("#asp-bnone"); page.check("#asp-b5"); page.check("#asp-b6")  # Jupiter, Saturn
-        page.select_option("#asp-engine", "moshier")  # beyond .se1 downloadable range
         page.click("#asp-go")
         page.wait_for_selector("#asp-results table", timeout=300000)
         js_text = page.inner_text("#asp-results")
@@ -117,7 +116,6 @@ try:
         fill_dt(page, "asp-start", "2025-01-01T00:00")
         fill_dt(page, "asp-end", "2029-12-31T23:59")  # 1826 days, exercises long-scan cancel
         page.click("#asp-tall"); page.click("#asp-ball")
-        page.select_option("#asp-engine", "moshier")  # no downloads, pure cancel-logic test
         page.click("#asp-go")
         page.wait_for_function(
             "document.querySelector('#asp-status').textContent.includes('Refining')",
@@ -166,13 +164,13 @@ try:
         fill_dt(mp, "stn-end", "2025-12-31T23:59")
         mp.click("#stn-pnone"); mp.check("#stn-p3")
         mp.click("#stn-go")
-        mp.wait_for_selector(".stn-card", timeout=180000)
+        mp.wait_for_selector(".sp-card", timeout=180000)
         check("mobile station results render as cards, table hidden",
-              mp.is_visible(".stn-card") and not mp.is_visible("#stn-results table"))
+              mp.is_visible(".sp-card") and not mp.is_visible("#stn-results table"))
         check("mobile retrograde-period cards render, table hidden",
               mp.is_visible(".sp-card") and
               mp.eval_on_selector(
-                  "#stn-results h3 + table",
+                  "#stn-results table",
                   "el => !!el && getComputedStyle(el).display === 'none'"))
         mp.click("#views .tabs button[data-tab=aspects]")
         fill_dt(mp, "asp-start", "2025-01-01T00:00")

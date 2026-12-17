@@ -1,6 +1,6 @@
 // BaZi live-path test: the Sun longitude comes from the chart
-// output, not from the trig mock. A real swe.wasm chart (Moshier
-// fallback, so no .se1 files are needed) supplies out[0], and
+// output, not from the trig mock. A real swe.wasm chart (with the
+// test/data sepl_18.se3 staged) supplies out[0], and
 // computeBazi with that longitude must give the published pillars.
 // The trig mock is only compared against the live longitude here,
 // to show how close the mock is — it is not the source of truth.
@@ -13,18 +13,23 @@ import { jdFromCal } from '../search.js';
 
 let mod;
 before(async () => {
+  const fixture = await readFile(new URL('./data/sepl_18.se3', import.meta.url));
   const client = createEpheClient({
     baseUrl: 'http://127.0.0.1/',
-    store: { get: async () => null, put: async () => {} },
+    store: {
+      get: async n => (n === 'sepl_18.se3' ? fixture.buffer : null),
+      put: async () => {},
+    },
     ui: null,
     loadWasm: () => readFile(new URL('../swe.wasm', import.meta.url)),
   });
   mod = await client.ensureWasm(() => {});
+  await client.ensureChartFiles(mod, 1990, jdFromCal(1990, 6, 15, 0), () => {});
 });
 
 // Wall datetime + offset -> chart hourUT, then chart Sun longitude.
 function liveSun(y, mo, d, hh, mi, offsetMin, lat, lon) {
-  const out = computeChart(mod, y, mo, d, hh + mi / 60 - offsetMin / 60, lat, lon, 0);
+  const out = computeChart(mod, y, mo, d, hh + mi / 60 - offsetMin / 60, lat, lon);
   return out[0];
 }
 

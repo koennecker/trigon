@@ -5,14 +5,16 @@
 // D: per-step accel-bounded: |v|*s + 0.5*a*s^2 = 45, min over pairs
 import SweModule from '../site/swe.js';
 import { aspectRoots, wrap180 } from '../site/search.js';
+import { stageEphe } from './stage_ephe.mjs';
 
 const mod = await SweModule();
+await stageEphe(mod);
 let calls = 0;
 const MASK11 = 0b11111111111;
 function eph(jd) {
   calls++;
   const outPtr = mod._malloc(22 * 8), errPtr = mod._malloc(256);
-  mod._search_compute(jd, 0, MASK11, outPtr, errPtr);
+  mod._search_compute(jd, MASK11, outPtr, errPtr);
   const o = Array.from(mod.HEAPF64.subarray(outPtr / 8, outPtr / 8 + 22));
   mod._free(outPtr); mod._free(errPtr);
   return { lon: o.filter((_, i) => i % 2 === 0), spd: o.filter((_, i) => i % 2 === 1) };

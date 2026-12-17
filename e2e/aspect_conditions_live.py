@@ -25,7 +25,6 @@ try:
         fill_dt(pg, "asp-end", "2020-12-31T23:59")
         pg.click("#asp-tnone"); pg.check("#asp-t0")
         pg.click("#asp-bnone"); pg.check("#asp-b5"); pg.check("#asp-b6")
-        pg.select_option("#asp-engine", "moshier")
         pg.click("#asp-cond-add")
         pg.wait_for_selector(".cond-row")
         pg.select_option(".cond-row .f-value", "10")  # A in Aquarius

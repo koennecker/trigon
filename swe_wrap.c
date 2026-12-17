@@ -4,7 +4,7 @@
  * Exposes a single one-shot computation used by the web app:
  *
  *   int chart_compute(int year, int month, int day, double hour_ut,
- *                     double geolat, double geolon, int use_swiss,
+ *                     double geolat, double geolon,
  *                     double *out, char *errbuf)
  *
  * Output layout (84 doubles):
@@ -23,16 +23,30 @@
  *   out[74..83] whole-sign house numbers (1..12) for bodies 0..9
  *
  * Returns 0 on success, -1 on error (message in errbuf, >=256 bytes).
- * The caller must have placed the required .se1 files into the
- * Emscripten virtual FS and called swe_set_ephe_path() beforehand
- * when use_swiss != 0. With use_swiss == 0 the built-in Moshier
- * ephemeris is used instead (no files needed, lower precision).
+ * The caller must have placed the required .se3 ephemeris file into
+ * the Emscripten virtual FS and called swe_set_ephe_path() beforehand;
+ * the module is built with SE3_NOBUILTIN, so no ephemeris is compiled
+ * in and a missing file is an error, never a silent fallback.
  */
 #include <emscripten.h>
 #include <math.h>
 #include <string.h>
 
 #include "swephexp.h"
+
+/* Empty built-in fixed-star / fictitious-body tables. The module is
+ * built with SE3_NOBUILTIN, so the generated data sources
+ * (sefstars_dat.c, seorbel_dat.c) are not linked; the library still
+ * references the table symbols, and the built-in lookup paths stay
+ * unreachable because opening the star file without a file on disk
+ * is an error in this configuration. Same stub shape as upstream
+ * mkbuiltin.c. */
+#include "sweph.h"
+const struct fixed_star swi_builtin_stars[1];
+const int swi_builtin_nstars = 0;
+const struct fict_body swi_builtin_fict[1];
+const int swi_builtin_nfict = 0;
+const int swi_builtin_fict_lastline = 0;
 
 #define NW 12
 static const int body_ids[NW] = {
@@ -46,7 +60,7 @@ static const int body_ids[NW] = {
 
 EMSCRIPTEN_KEEPALIVE
 int chart_compute(int year, int month, int day, double hour_ut,
-                  double geolat, double geolon, int use_swiss,
+                  double geolat, double geolon,
                   double *out, char *errbuf)
 {
   int i, is_node;
@@ -67,7 +81,7 @@ int chart_compute(int year, int month, int day, double hour_ut,
   else
     gregflag = SE_JUL_CAL;
 
-  iflag = (use_swiss ? SEFLG_SWIEPH : SEFLG_MOSEPH) | SEFLG_SPEED;
+  iflag = SEFLG_SWIEPH | SEFLG_SPEED;
 
   tjd_ut = swe_julday(year, month, day, hour_ut, gregflag);
 
@@ -129,7 +143,7 @@ int chart_compute(int year, int month, int day, double hour_ut,
   return 0;
 }
 
-/* eclipse_at_syzygy(double tjd_ut, int is_full_moon, int use_swiss,
+/* eclipse_at_syzygy(double tjd_ut, int is_full_moon,
  *                   double *out, char *errbuf)
  *
  * Idiosyncratic check for the Aspects search: was the Sun-Moon syzygy at
@@ -150,7 +164,7 @@ int chart_compute(int year, int month, int day, double hour_ut,
  * Returns 0 on success, -1 on error (message in errbuf, >=256 bytes).
  */
 EMSCRIPTEN_KEEPALIVE
-int eclipse_at_syzygy(double tjd_ut, int is_full_moon, int use_swiss,
+int eclipse_at_syzygy(double tjd_ut, int is_full_moon,
                       double *out, char *errbuf)
 {
   int32 ret;
@@ -160,7 +174,7 @@ int eclipse_at_syzygy(double tjd_ut, int is_full_moon, int use_swiss,
   char serr[AS_MAXCH];
 
   serr[0] = '\0';
-  iflag = (use_swiss ? SEFLG_SWIEPH : SEFLG_MOSEPH) | SEFLG_SPEED;
+  iflag = SEFLG_SWIEPH | SEFLG_SPEED;
 
   out[0] = 0;
   out[1] = 0;
@@ -192,7 +206,7 @@ int eclipse_at_syzygy(double tjd_ut, int is_full_moon, int use_swiss,
   }
   return 0;
 }
-/* search_compute(double tjd_ut, int use_swiss, int body_mask,
+/* search_compute(double tjd_ut, int body_mask,
  *                double *out, char *errbuf)
  *
  * Fast single-purpose entry point for the Aspects/Stations search tabs:
@@ -209,7 +223,7 @@ int eclipse_at_syzygy(double tjd_ut, int is_full_moon, int use_swiss,
  * Returns 0 on success, -1 on error (message in errbuf, >=256 bytes).
  */
 EMSCRIPTEN_KEEPALIVE
-int search_compute(double tjd_ut, int use_swiss, int body_mask,
+int search_compute(double tjd_ut, int body_mask,
                    double *out, char *errbuf)
 {
   int i;
@@ -219,7 +233,7 @@ int search_compute(double tjd_ut, int use_swiss, int body_mask,
   char serr[AS_MAXCH];
 
   serr[0] = '\0';
-  iflag = (use_swiss ? SEFLG_SWIEPH : SEFLG_MOSEPH) | SEFLG_SPEED;
+  iflag = SEFLG_SWIEPH | SEFLG_SPEED;
 
   for (i = 0; i < 11; i++) {
     if (!(body_mask & (1 << i)))

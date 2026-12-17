@@ -36,7 +36,6 @@ try:
         print("pickers disabled while checked:", "PASS" if dis else "FAIL")
         fill_dt(pg, "asp-start", "2024-01-01T00:00")
         fill_dt(pg, "asp-end", "2026-01-01T00:00")
-        pg.select_option("#asp-engine", "swiss")
         pg.click("#asp-go")
         pg.wait_for_selector("#asp-results .search-status", timeout=180000)
         t = pg.inner_text("#asp-results")

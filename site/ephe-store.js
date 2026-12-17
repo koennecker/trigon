@@ -1,7 +1,9 @@
-// ephe-store.js — IndexedDB persistence for .se1 ephemeris files.
-// Replaces the earlier Cache API store (swisseph-ephe-v1). On first run a
-// best-effort migration moves any files left in the old cache into IndexedDB
-// and then deletes that cache, so already-downloaded files are not fetched again.
+// ephe-store.js — IndexedDB persistence for .se3 ephemeris files.
+//
+// Files are keyed by name (sepl_18.se3, seplm06.se3, ...). The name
+// carries the format, so entries from any other ephemeris format can
+// never be read back as data; pruneEpheStore() deletes such stale
+// entries (and the old Cache API store) so they do not linger.
 
 import { isDesktop, epheGetDesktop, ephePutDesktop } from './desktop.js';
 
@@ -46,28 +48,33 @@ export async function ephePut(name, buffer) {
   });
 }
 
-// One-time migration of the old Cache API entries into IndexedDB.
-// Best-effort: never throws.
-export async function migrateEpheCache(onStatus) {
-  if (isDesktop()) return; // desktop has no Cache API store to migrate
+// Delete every stored entry that is not a .se3 ephemeris file, plus the
+// old Cache API store if it still exists. Best-effort: never throws.
+// On desktop the ephe directory is left alone: the Rust side only ever
+// reads .se3 names, so other files there are inert.
+export async function pruneEpheStore(onStatus) {
+  if (isDesktop()) return;
   try {
-    if (!('caches' in window)) return;
-    if (!(await caches.has(OLD_CACHE))) return;
-    const cache = await caches.open(OLD_CACHE);
-    const reqs = await cache.keys();
-    let moved = 0;
-    for (const req of reqs) {
-      const name = req.url.split('/').pop();
-      if (!/\.se1$/.test(name || '')) continue;
-      let have = null;
-      try { have = await epheGet(name); } catch (e) { return; } // IDB unusable: abort migration
-      if (have) continue;
-      const resp = await cache.match(req);
-      if (!resp) continue;
-      await ephePut(name, await resp.arrayBuffer());
-      moved++;
-    }
-    await caches.delete(OLD_CACHE);
-    if (moved && onStatus) onStatus(`migrated ${moved} ephemeris file(s) from cache to local database`);
+    const db = await openDb();
+    const removed = await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      let n = 0;
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        if (!/\.se3$/.test(String(cursor.key))) { cursor.delete(); n++; }
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve(n);
+      tx.onerror = () => reject(tx.error || new Error('IndexedDB prune failed'));
+      tx.onabort = () => reject(tx.error || new Error('IndexedDB prune aborted'));
+    });
+    if (removed && onStatus)
+      onStatus(`removed ${removed} stale ephemeris file(s) from local database`);
+  } catch (e) { /* best-effort only */ }
+  try {
+    if ('caches' in window) await caches.delete(OLD_CACHE);
   } catch (e) { /* best-effort only */ }
 }

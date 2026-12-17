@@ -36,7 +36,6 @@ try:
         fill_dt(page, "asp-end", "2020-12-31T23:59")
         page.click("#asp-tnone"); page.check("#asp-t0")
         page.click("#asp-bnone"); page.check("#asp-b5"); page.check("#asp-b6")
-        page.select_option("#asp-engine", "moshier")
 
         def search_and_wait(needle):
             page.click("#asp-go")

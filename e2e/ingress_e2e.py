@@ -46,7 +46,6 @@ try:
         fill_dt(page, "ing-start", "2026-01-01T00:00")
         fill_dt(page, "ing-end", "2026-01-31T23:59")
         page.click("#ing-bnone"); page.check("#ing-b0")  # Sun only
-        page.select_option("#ing-engine", "moshier")
         page.click("#ing-go")
         page.wait_for_selector("#ing-results table", timeout=180000)
         sun_text = page.inner_text("#ing-results")
@@ -83,7 +82,6 @@ try:
         fill_dt(mp, "ing-start", "2026-01-01T00:00")
         fill_dt(mp, "ing-end", "2026-01-31T23:59")
         mp.click("#ing-bnone"); mp.check("#ing-b0")
-        mp.select_option("#ing-engine", "moshier")
         mp.click("#ing-go")
         mp.wait_for_selector(".ing-card", timeout=180000)
         check("mobile ingress results render as cards, table hidden",

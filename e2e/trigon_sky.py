@@ -137,9 +137,10 @@ def close_settings(pg):
 
 def open_drawer(pg):
     """Open the side drawer and wait out its slide-in transition."""
-    pg.click("#input-fab")
-    pg.wait_for_selector("#input-card.open", timeout=5000)
-    pg.wait_for_timeout(400)
+    if pg.locator("#input-card.open").count() == 0:
+        pg.click("#input-fab")
+        pg.wait_for_selector("#input-card.open", timeout=5000)
+        pg.wait_for_timeout(400)
 
 def real_click(pg, selector):
     """Real-mouse click: scroll into view inside the drawer, settle, then click
@@ -193,7 +194,8 @@ try:
             "document.getElementById('sky-readout').textContent.includes('UTC')", timeout=90000)
         page.wait_for_timeout(1200)
         check("three.js fetched lazily on tab open", saw("three.module.min.js"))
-        check("sefstars.txt downloaded on first open", saw("sefstars.txt"))
+        check("sefstars.txt loaded from the site on first open",
+              saw("127.0.0.1:8127/data/sefstars.txt"))
         page.screenshot(path=f"{SHOT}/shot_sky_day.png")
         check("sky canvas rendered", page.is_visible("#sky-canvas canvas"))
 
@@ -330,18 +332,21 @@ try:
         dtip = hover_spiral(*drag_px, "Sun", "sun hover after drag", radius=40)
         check("Sun tooltip works after drag", dtip is not None)
 
-        # --- IndexedDB persistence
+        # --- IndexedDB persistence: .se3 ephemeris cached, catalogue not
         idb = page.evaluate("""async () => {
             const db = await new Promise((res, rej) => {
               const q = indexedDB.open('swisseph-ephe', 1);
               q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
-            const v = await new Promise((res, rej) => {
-              const q = db.transaction('files', 'readonly').objectStore('files').get('sefstars.txt');
+            const keys = await new Promise((res, rej) => {
+              const q = db.transaction('files', 'readonly').objectStore('files').getAllKeys();
               q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
-            return v ? v.byteLength : 0; }""")
-        check("sefstars.txt cached in IndexedDB", idb > 100000, f"{idb} bytes")
+            return keys; }""")
+        check("ephemeris .se3 cached in IndexedDB",
+              any(str(k).endswith('.se3') for k in idb), f"{idb}")
+        check("star catalogue not stored in IndexedDB",
+              'sefstars.txt' not in idb, f"{idb}")
 
-        # --- reload: catalogue must come from cache, no network fetch
+        # --- reload: catalogue loads from the site, ephemeris from cache
         reqs.clear()
         page.reload(wait_until="networkidle")
         page.wait_for_selector("#panel-table table", timeout=90000)
@@ -351,7 +356,9 @@ try:
         page.wait_for_function(
             "document.getElementById('sky-readout').textContent.includes('UTC')", timeout=90000)
         page.wait_for_timeout(800)
-        check("cached reload: no sefstars.txt network fetch", not saw("sefstars.txt"))
+        check("reload: catalogue from site, no external fetch",
+              saw("127.0.0.1:8127/data/sefstars.txt")
+              and not any("raw.githubusercontent.com" in u and "sefstars" in u for u in reqs))
         check("cached reload: canvas renders", page.is_visible("#sky-canvas canvas"))
         page.screenshot(path=f"{SHOT}/shot_sky_cached.png")
 

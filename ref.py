@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Reference values from pyswisseph (same C library v2.10.03, same .se1 files).
+"""Reference values from pyswisseph3 (Swiss Ephemeris 3.02.00, same .se3 files).
 Used to cross-check the WebAssembly build bit-for-bit.
 
 Environment:
-  TRIGON_EPHE_DIR  Swiss .se1 directory (default: <repo>/ephe)
+  TRIGON_EPHE_DIR  Swiss .se3 directory (default: <repo>/ephe)
 Output is written to <repo>/ref.json.
 """
 import json
 import os
-import swisseph as swe
+import swisseph3 as swe
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 EPHE_DIR = os.environ.get("TRIGON_EPHE_DIR", os.path.join(REPO, "ephe"))
@@ -23,8 +23,8 @@ CASES = [
     # (year, month, day, hour_ut, lat, lon, gregorian)
     (2026, 9, 26, 9 + 51/60, 33.4486, -112.0740, True),   # now-ish, Phoenix
     (2000, 1, 1, 12.0, 51.5, 0.0, True),                  # J2000, Greenwich
-    (1500, 6, 1, 12.0, 41.9, 12.5, False),                # needs _12 files, Rome (Julian cal.)
-    (-500, 3, 15, 12.0, 37.98, 23.73, False),             # needs seplm06/semom06, Athens
+    (1500, 6, 1, 12.0, 41.9, 12.5, False),                # needs sepl_12.se3, Rome (Julian cal.)
+    (-500, 3, 15, 12.0, 37.98, 23.73, False),             # needs seplm06.se3, Athens
 ]
 
 out = []

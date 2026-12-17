@@ -1,17 +1,17 @@
 // test_wasm.mjs — cross-check the WASM build against ref.json (pyswisseph reference).
 // Usage: node test_wasm.mjs   (run from ~/workspace/swisseph-wasm, after build.sh)
-import SweModule from './site/swe.mjs';
+import SweModule from './site/swe.js';
 import fs from 'node:fs';
 
 const EPHE_DIR = './ephe';
 const NOUT = 84;
 
-function epheFile(kind, year) {
+function epheFile(year) {
   const sgn = year < 0 ? -1 : 1;
   let icty = Math.trunc(year / 100);
   if (sgn < 0 && year % 100 !== 0) icty -= 1;
   while (icty % 6 !== 0) icty--;
-  return kind + (icty < 0 ? 'm' : '_') + String(Math.abs(icty)).padStart(2, '0') + '.se1';
+  return 'sepl' + (icty < 0 ? 'm' : '_') + String(Math.abs(icty)).padStart(2, '0') + '.se3';
 }
 
 const mod = await SweModule();
@@ -22,7 +22,7 @@ function compute(y, mo, d, hourUT, lat, lon) {
   const outPtr = mod._malloc(NOUT * 8);
   const errPtr = mod._malloc(256);
   try {
-    const rc = mod._chart_compute(y, mo, d, hourUT, lat, lon, 1, outPtr, errPtr);
+    const rc = mod._chart_compute(y, mo, d, hourUT, lat, lon, outPtr, errPtr);
     if (rc !== 0) throw new Error(mod.UTF8ToString(errPtr));
     return Array.from(mod.HEAPF64.subarray(outPtr / 8, outPtr / 8 + NOUT));
   } finally { mod._free(outPtr); mod._free(errPtr); }
@@ -33,10 +33,8 @@ let worst = 0, failures = 0;
 
 for (const c of cases) {
   const [y, mo, d, h] = c.date;
-  for (const kind of ['sepl', 'semo']) {
-    const name = epheFile(kind, y);
-    mod.FS.writeFile('/ephe/' + name, new Uint8Array(fs.readFileSync(`${EPHE_DIR}/${name}`)));
-  }
+  const name = epheFile(y);
+  mod.FS.writeFile('/ephe/' + name, new Uint8Array(fs.readFileSync(`${EPHE_DIR}/${name}`)));
   const out = compute(y, mo, d, h, c.lat, c.lon);
 
   // expected vector in the same layout as chart_compute

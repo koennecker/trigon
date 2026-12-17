@@ -11,14 +11,14 @@ URL = sys.argv[1] if len(sys.argv) > 1 else harness.live_url()
 
 console_errors = []
 page_errors = []
-se1 = []
+se3 = []
 
 with sync_playwright() as p:
     browser = harness.launch(p)
     page = browser.new_page()
     page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: page_errors.append(str(e)))
-    page.on("response", lambda r: se1.append((r.status, r.url)) if ".se1" in r.url else None)
+    page.on("response", lambda r: se3.append((r.status, r.url)) if ".se3" in r.url else None)
     page.goto(URL, wait_until="load", timeout=90000)
     page.wait_for_function("!document.getElementById('calc').disabled", timeout=90000)
     page.evaluate("document.getElementById('manual-loc').open = true")
@@ -57,7 +57,7 @@ with sync_playwright() as p:
     )
     browser.close()
 
-se1_ok = [u for s, u in se1 if s == 200]
+se3_ok = [u for s, u in se3 if s == 200]
 print(json.dumps({
     "console_errors": console_errors,
     "page_errors": page_errors,
@@ -68,5 +68,5 @@ print(json.dumps({
     "error_box": err_text.strip(),
     "idb_databases": idb,
     "idb_ephe_files": idb_files,
-    "se1_downloads_200": len(se1_ok),
+    "se3_downloads_200": len(se3_ok),
 }, indent=2))

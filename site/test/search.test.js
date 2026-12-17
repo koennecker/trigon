@@ -10,7 +10,7 @@ import {
   signIndexOf, heliacalPhase, SIGN_RULERS,
   retroPeriods, SCAN_STEP, aspectGridStep,
   shadowBounds, boundaryCrossingBefore, boundaryCrossingAfter,
-  splitRange, mergeTimedResults,
+  splitRange, sliceGrid, mergeTimedResults,
   explainConditions, conditionEvidence, periodSignSet,
 } from '../search.js';
 
@@ -471,14 +471,27 @@ describe('chunked (worker-style) scanning matches monolithic scanning', () => {
     }
     return g;
   };
+  it('sliceGrid stays on the inline phase past both edges', () => {
+    const jd0 = 1000, step = 40;
+    const edges = splitRange(jd0, 3000, 3);
+    for (let w = 0; w < 3; w++) {
+      const s = sliceGrid(jd0, step, edges, w);
+      assert.equal((s.gridFrom - jd0) % step, 0);
+      assert.equal((s.gridTo - jd0) % step, 0);
+      assert.ok(s.gridFrom <= edges[w]);
+      assert.ok(s.gridTo >= edges[w + 1]);
+      assert.equal(s.sliceEnd, edges[w + 1]);
+    }
+  });
   it('aspect roots identical across 3 chunks', () => {
     const jd0 = 1000, jd1 = 3000, step = 40;
     const whole = aspectRoots(gridOver(jd0, jd1, step), eph, 0, 1, 0);
     const edges = splitRange(jd0, jd1, 3);
     const parts = edges.slice(0, 3).map((edge, w) => {
-      const g = gridOver(w === 0 ? jd0 : edge - step, edges[w + 1], step);
+      const s = sliceGrid(jd0, step, edges, w);
+      const g = gridOver(s.gridFrom, s.gridTo, step);
       return aspectRoots(g, eph, 0, 1, 0)
-        .filter(jd => jd > (w === 0 ? jd0 - 1 : edge))
+        .filter(jd => jd > s.fromExclusive && jd <= s.sliceEnd)
         .map(jd => ({ jd }));
     });
     const merged = mergeTimedResults(parts, r => r.jd.toFixed(6));
@@ -490,9 +503,10 @@ describe('chunked (worker-style) scanning matches monolithic scanning', () => {
     const whole = ingressRoots(gridOver(jd0, jd1, step), eph, 1);
     const edges = splitRange(jd0, jd1, 3);
     const parts = edges.slice(0, 3).map((edge, w) => {
-      const g = gridOver(w === 0 ? jd0 : edge - step, edges[w + 1], step);
+      const s = sliceGrid(jd0, step, edges, w);
+      const g = gridOver(s.gridFrom, s.gridTo, step);
       return ingressRoots(g, eph, 1)
-        .filter(r => r.jd > (w === 0 ? jd0 - 1 : edge));
+        .filter(r => r.jd > s.fromExclusive && r.jd <= s.sliceEnd);
     });
     const merged = mergeTimedResults(parts, r => `${r.jd.toFixed(6)}|${r.ib}`);
     assert.equal(merged.length, whole.length);

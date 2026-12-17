@@ -7,7 +7,7 @@
 //     kv abstraction over the stores settings/profiles/charts/meta,
 //     so the SQLite backend in frontend/desktop.js maps onto these
 //     four commands with no logic change in the app.
-//   - Ephemeris files: .se1 files live under the app data dir, not
+//   - Ephemeris files: .se3 files live under the app data dir, not
 //     in SQLite blobs and not in IndexedDB. Transferred base64 over
 //     invoke, since Tauri commands are JSON.
 //   - Ephemeris computation: none. The Swiss Ephemeris runs in WASM
@@ -35,13 +35,14 @@ fn valid_store(store: &str) -> bool {
 }
 
 fn valid_ephe_name(name: &str) -> bool {
-    // .se1 file names only: no directories, no traversal.
+    // .se3 file names only: no directories, no traversal. Files of
+    // any other format in the directory are never read.
     !name.is_empty()
         && name.len() <= 64
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
-        && name.ends_with(".se1")
+        && name.ends_with(".se3")
         && !name.contains("..")
 }
 

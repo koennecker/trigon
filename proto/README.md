@@ -10,10 +10,10 @@ Two flavors:
 
 - **`*.py`** — pure-math verification, no WebAssembly needed (lots,
   dignities, aspect conditions, label declutter).
-- **`*.mjs`** — node scripts that use the real `site/swe.wasm` (Moshier
-  fallback engine, so no `.se1` files needed) or import `site/` modules
-  directly. Run these from `site/` — they use `../site/...` relative
-  imports:
+- **`*.mjs`** — node scripts that use the real `site/swe.wasm` (with
+  `.se3` ephemeris files staged into its virtual FS by
+  `stage_ephe.mjs`) or import `site/` modules directly. Run these
+  from `site/` — they use `../site/...` relative imports:
   ```bash
   cd site && node ../proto/sample_speeds.mjs
   ```
@@ -96,7 +96,7 @@ Two flavors:
   ```
 - `gen_lots_catalog.py` — the generator: reads the four JSON parts,
   emits `site/lots-catalog.js`.
-- `dump_positions.mjs` — one-off: dumped chart positions (Moshier) for the
+- `dump_positions.mjs` — one-off: dumped chart positions for the
   Hermetic-lots proof of concept. Run from `site/`.
 - `dump_scan.mjs` — one-off: hourly position dumps around 1990-06-15
   (Phoenix) so the modifier prototype could pick night charts with the Moon
@@ -112,13 +112,21 @@ Two flavors:
   boundaries). Transferred to `site/dignities.js`.
 - `sample_speeds.mjs` → `speed_samples.json` — |speed| (deg/day) for bodies
   0–9 (Sun..Pluto), 1800-01-01..2300-12-31 in 10-day steps via the real
-  `swe.wasm` (`_search_compute`, Moshier — 18,299 epochs). Distilled to
+  `swe.wasm` (`_search_compute` with `sepl_12.se3` + `sepl_18.se3`
+  staged — 18,299 epochs). Distilled by `analyze_stats.mjs` to
   `site/speed-stats.js` (mean/std + 101 quantiles per body), which drives
   the red→yellow→green speed percentile dot in the positions table.
 - `sample_magnitudes.mjs` → `mag_samples.json` — apparent magnitudes over
   the same 1800–2300 frame via `_chart_compute` (magnitude is output slot
-  6i+5). Distilled to `site/mag-stats.js`, which drives the magnitude glow
-  (text-shadow ∝ brightness percentile above the body's own median).
+  6i+5). Distilled by `analyze_stats.mjs` to `site/mag-stats.js`, which
+  drives the magnitude glow (text-shadow ∝ brightness percentile above
+  the body's own median).
+- `analyze_stats.mjs` — the distillation step for both sample files:
+  mean, population std, and 101 linear-interpolation quantiles per body,
+  written into the generated block of each stats module. Run from the
+  repo root: `node proto/analyze_stats.mjs`.
+- `stage_ephe.mjs` — stages `.se3` files from `site/test/data/` or the
+  repo-root `ephe/` cache into a WASM module's virtual FS.
 
 ## Chart label declutter
 

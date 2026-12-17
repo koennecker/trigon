@@ -36,19 +36,18 @@ import { readDignityOpts, writeDignityOpts } from './dignities.js';
  * The chart session: one computation and its inputs.
  * @typedef {object} SessionState
  * @property {number[]|null} out last computed ephemeris output (null before the first run)
- * @property {string} metaStamp chart stamp text (fmtInstant output, without the 'UTC ' prefix); the meta line HTML is built in render from this plus inp and useSwiss
+ * @property {string} metaStamp chart stamp text (fmtInstant output, without the 'UTC ' prefix); the meta line HTML is built in render from this plus inp
  * @property {number|null} instantMs chart instant, ms since the Unix epoch (UTC)
  * @property {object|null} inp last chart input ({y, mo, d, hourUT, lat, lon, utcMs, bce, gregorian})
  * @property {Array<{out: number[], utcMs: number, label: string}>} outerOuts computed outer wheels
  * @property {object|null} mod loaded ephemeris module handle
- * @property {boolean} useSwiss engine of the last run (true = Swiss files, false = Moshier)
  * @property {number|null} syzygyLon prenatal syzygy longitude, degrees
  */
 
 /** @type {SessionState} */
 export const S = {
   out: null, metaStamp: '', instantMs: null, inp: null, outerOuts: [],
-  mod: null, useSwiss: true, syzygyLon: null,
+  mod: null, syzygyLon: null,
 };
 
 /**

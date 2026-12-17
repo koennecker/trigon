@@ -25,11 +25,11 @@ def main():
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
 
-        # Hold every .se1 download for 1.5s so the loader is observable.
-        def hold_se1(route):
+        # Hold every .se3 download for 1.5s so the loader is observable.
+        def hold_se3(route):
             time.sleep(1.5)
             route.continue_()
-        page.route('**/*.se1', hold_se1)
+        page.route('**/*.se3', hold_se3)
 
         page.goto(f'http://127.0.0.1:{PORT}/')
         harness.ensure_drawer(page)
@@ -44,7 +44,7 @@ def main():
         check('loader label names the download', 'ephemeris' in (label or '') or 'engine' in (label or ''), label or '')
         page.wait_for_selector('#panel-table table', timeout=30000)
         check('results replace the loader', page.locator('#panel-table #loader').count() == 0)
-        page.unroute('**/*.se1', hold_se1)
+        page.unroute('**/*.se3', hold_se3)
 
         # --- datetime-groups.js: picker commits a date; range pair follows.
         page.click('#dt-cal')
@@ -92,19 +92,34 @@ def main():
               page.evaluate("document.getElementById('chart-tip').style.display") == 'none')
 
         # --- chart-style.js: edit persists + re-renders; reset clears.
-        page.locator('.chart-style summary').click()
+        # The panel is the Chart section of the settings modal.
+        harness.ensure_drawer(page)
+        page.click('#settings-open')
+        page.wait_for_selector('#settings-modal:not([hidden])', timeout=8000)
+        page.wait_for_selector('.chart-style input[type=number]', timeout=8000)
         inp = page.locator('.chart-style input[type=number]').first
         sec, key = inp.get_attribute('data-sec'), inp.get_attribute('data-key')
         cur = float(inp.input_value())
         inp.fill(str(cur * 1.5))
         inp.press('Tab')
         page.wait_for_timeout(400)
-        stored = page.evaluate("localStorage.getItem('astroweb-chart-style')")
-        check('style edit persists to storage', stored is not None and key in stored, stored or 'null')
+        # Overrides persist in the active profile's settings record
+        # (IndexedDB), so persistence is checked across a reload.
+        page.click('#settings-close')
+        page.reload()
+        page.wait_for_selector('#panel-table table', timeout=30000)
+        harness.ensure_drawer(page)
+        page.click('#settings-open')
+        page.wait_for_selector('.chart-style input[type=number]', timeout=8000)
+        inp2 = page.locator('.chart-style input[type=number]').first
+        check('style edit persists across reload',
+              abs(float(inp2.input_value()) - cur * 1.5) < 1e-9,
+              inp2.input_value())
         page.click('#cs-reset')
         page.wait_for_timeout(300)
-        check('reset clears the persisted overrides',
-              page.evaluate("localStorage.getItem('astroweb-chart-style')") is None)
+        check('reset restores the default value',
+              abs(float(inp2.input_value()) - cur) < 1e-9,
+              inp2.input_value())
 
         check('no page errors', not errors, '; '.join(errors[:3]))
         b.close(); srv.shutdown()

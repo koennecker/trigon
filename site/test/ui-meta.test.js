@@ -25,27 +25,26 @@ describe('buildMetaHTML', () => {
   const inp = { gregorian: true, lat: 33.4484, lon: -112.074, bce: false };
 
   it('shows stamp, calendar, coordinates, and Swiss engine for a modern chart', () => {
-    const doc = render(buildMetaHTML({ metaStamp: '2026-01-01 12:00', inp, useSwiss: true }));
+    const doc = render(buildMetaHTML({ metaStamp: '2026-01-01 12:00', inp }));
     assert.equal(doc.getElementById('meta-stamp').textContent, 'UTC 2026-01-01 12:00');
     assert.match(doc.body.textContent, /Gregorian calendar/);
     assert.match(doc.body.textContent, /33\.4484° N, 112\.0740° W/);
-    assert.match(doc.body.textContent, /Swiss Ephemeris \(JPL-based \.se1 files\)/);
+    assert.match(doc.body.textContent, /Swiss Ephemeris 3\.02\.00 \(JPL DE441 \.se3 files\)/);
     assert.doesNotMatch(doc.body.textContent, /local mean time/);
   });
 
-  it('shows Julian calendar, local mean time, and Moshier engine for a BCE chart', () => {
+  it('shows Julian calendar and local mean time for a BCE chart', () => {
     const doc = render(buildMetaHTML({
       metaStamp: '0044-03-15 12:00',
       inp: { gregorian: false, lat: 41.89, lon: 12.48, bce: true },
-      useSwiss: false,
     }));
     assert.match(doc.body.textContent, /Julian calendar/);
     assert.match(doc.body.textContent, /local mean time/);
-    assert.match(doc.body.textContent, /Moshier analytic ephemeris \(approximate\)/);
+    assert.match(doc.body.textContent, /Swiss Ephemeris 3\.02\.00/);
   });
 
   it('renders nothing without a chart input', () => {
-    const doc = render(buildMetaHTML({ metaStamp: 'x', inp: null, useSwiss: true }));
+    const doc = render(buildMetaHTML({ metaStamp: 'x', inp: null }));
     assert.equal(doc.body.textContent, '');
   });
 });

@@ -1,10 +1,10 @@
-// app.js — Astroweb
+// app.js — Trigon
 // Runs the Swiss Ephemeris C library (compiled to WebAssembly) in the browser.
-// Ephemeris data files (.se1) are fetched on demand from
-// https://github.com/aloistr/swisseph/tree/master/ephe and cached in
-// IndexedDB, mirroring the file-naming logic of swi_gen_filename() in swephlib.c.
+// Ephemeris data files (.se3) are fetched on demand from the pinned
+// upstream release (see ephe.js) and cached in IndexedDB, mirroring the
+// file-naming logic of swi_gen_filename() in swephlib.c.
 
-import { migrateEpheCache, epheGet, ephePut } from './ephe-store.js';
+import { pruneEpheStore } from './ephe-store.js';
 import { renderChartSVG, renderChartSVGMobile, getLastChartDebug, aspectsForPoint, setAspectHighlight } from './chart.js';
 import { jdFromCal, calFromJd, JD_UNIX_EPOCH, stationsAround, syzygiesAround } from './search.js';
 import {
@@ -78,8 +78,6 @@ try {
 }
 initPrefs(prefsStorage);
 
-// JD of 0001-01-01 00:00 UTC: BCE/CE boundary for Moshier gating.
-const JD_1CE = jdFromCal(1, 1, 1, 0);
 // Millisecond instant of 12999 BCE-01-01 (share-link floor).
 const BCE_MIN_MS = (jdFromCal(BCE_MIN_ASTRO, 1, 1, 0) - JD_UNIX_EPOCH) * 86400000;
 
@@ -340,8 +338,8 @@ function setTab(t) {
 }
 
 // Sky tab: lazily import the viewer (and three.js) on first open, then hand
-// it the live ephemeris state. The star catalogue downloads once and is
-// cached in IndexedDB like the Swiss .se1 files.
+// it the live ephemeris state. The star catalogue is a pinned site asset
+// (data/sefstars.txt), loaded locally by sky.js.
 async function ensureSky() {
   if (skyUI) return;
   if (!skyLoadPromise) {
@@ -353,7 +351,6 @@ async function ensureSky() {
           // concept and never reach the sky.
           getEphemeris: () => (S.out && S.inp && S.instantMs != null)
             ? { out: S.out, inp: S.inp, utcMs: S.instantMs } : null,
-          store: { get: epheGet, put: ephePut },
           storage: prefsStorage,
           setLoading: label => {
             const el = $('sky-loading');
@@ -425,11 +422,11 @@ function chartTipData(g) {
 }
 
 // Meta line HTML, built in render from data, never stored as markup:
-// the stored stamp, the chart input, and the engine (see meta.js).
+// the stored stamp and the chart input (see meta.js).
 // The stamp span keeps its id so the live tick can patch its text,
 // and copyDebug can read it back.
 const buildMetaHTMLForRender = () =>
-  buildMetaHTML({ metaStamp: S.metaStamp, inp: S.inp, useSwiss: S.useSwiss });
+  buildMetaHTML({ metaStamp: S.metaStamp, inp: S.inp });
 
 // BaZi subtable HTML for the root chart, or '' when the state is not
 // usable. The wall time is the chart instant shifted by the chart's
@@ -438,8 +435,8 @@ const buildMetaHTMLForRender = () =>
 // input fields show, reconstructed from the instant so re-renders
 // (angle format, decan method) never depend on picker edits in flight.
 // The Sun's longitude is NOT recomputed here: it is out[0], already
-// in the chart output, from whichever engine (Swiss/Moshier) computed
-// the chart. BaZi is a state consumer, not a second ephemeris path.
+// in the chart output. BaZi is a state consumer, not a second
+// ephemeris path.
 // A bad state returns '' rather than throwing into the render.
 function buildBaziSection(out) {
   if (!out || !S.inp || S.instantMs == null) return '';
@@ -577,7 +574,7 @@ function maybeRefreshExtras(force = false) {
   extrasJd = jd;
   const tk = ++extrasToken;
   try {
-    const eph = ephProvider(S.mod, S.useSwiss, (1 << 10) - 1);
+    const eph = ephProvider(S.mod, (1 << 10) - 1);
     try {
       const scan = (jd0, step, n) => {
         const grid = [];
@@ -710,7 +707,7 @@ async function initShare(shares) {
     const z = locUI.getDerivedZone();
     if (z) { clockApi.setDateTimeToInstantInZone(share.utcMs, z); locUI.deriveTimezone(); }
   }
-  run(true, { utcMs: share.utcMs });
+  run({ utcMs: share.utcMs });
 }
 
 // Live clock fast path: the full renderResults rebuild (innerHTML of the whole
@@ -880,10 +877,9 @@ function updateLiveResults(out, stamp) {
 let runToken = 0;
 
 // ---------------------------------------------------------------------------
-async function run(useSwiss, opts = {}) {  const token = ++runToken; // overlapping runs: only the latest renders
+async function run(opts = {}) {  const token = ++runToken; // overlapping runs: only the latest renders
   const status = opts.quiet ? () => {} : log;
   $('error').textContent = '';
-  $('fallback').style.display = 'none';
   // Skip steps reuse the live-tick patch path when a render already exists:
   // blanking the card would flicker and collapse the page height, which
   // resets the scroll position.
@@ -900,10 +896,6 @@ async function run(useSwiss, opts = {}) {  const token = ++runToken; // overlapp
   let inp;
   try {
     inp = readInputs(opts.utcMs ?? null);
-    // BCE dates require the Swiss data files: Moshier's accuracy degrades
-    // far from the present, so it is not offered for BCE at all.
-    if (inp.bce && !useSwiss)
-      throw new Error('BCE dates require the Swiss Ephemeris data files (Moshier is not accurate this far back).');
   } catch (e) { $('error').textContent = e.message; return; }
 
   // Live ticks recompute in the background; pulsing the button's disabled
@@ -911,17 +903,11 @@ async function run(useSwiss, opts = {}) {  const token = ++runToken; // overlapp
   if (!opts.live) $('calc').disabled = true;
   try {
     const mod = await ephe.ensureWasm(status);
-    update({ mod, useSwiss });
-    if (useSwiss) {
-      const fpl = epheFile('sepl', inp.y);
-      const fmo = epheFile('semo', inp.y);
-      status(`date needs ${fpl} + ${fmo}`);
-      await ephe.ensureChartFiles(mod, fpl, fmo, status);
-      status('ephemeris files in WASM filesystem');
-    } else {
-      status('using built-in Moshier ephemeris (no data files)');
-    }
-    const out = computeChart(mod, inp.y, inp.mo, inp.d, inp.hourUT, inp.lat, inp.lon, useSwiss);
+    update({ mod });
+    status(`date needs ${epheFile(inp.y)}`);
+    await ephe.ensureChartFiles(mod, inp.y, inp.utcMs / 86400000 + JD_UNIX_EPOCH, status);
+    status('ephemeris file in WASM filesystem');
+    const out = computeChart(mod, inp.y, inp.mo, inp.d, inp.hourUT, inp.lat, inp.lon);
     const ephBad = validateEphOut(out);
     if (ephBad.length) throw new Error('Ephemeris output failed validation: ' + ephBad.join('; '));
     // Outer wheels: one ephemeris per wheel, same location as root
@@ -929,8 +915,10 @@ async function run(useSwiss, opts = {}) {  const token = ++runToken; // overlapp
     const wheels = outerApi.readPanels();
     const outerOuts = [];
     for (const w of wheels) {
-      const c = calFromJd(JD_UNIX_EPOCH + w.utcMs / 86400000);
-      const o = computeChart(mod, c.y, c.mo, c.d, c.hourUT, inp.lat, inp.lon, useSwiss);
+      const wjd = JD_UNIX_EPOCH + w.utcMs / 86400000;
+      const c = calFromJd(wjd);
+      await ephe.ensureChartFiles(mod, c.y, wjd, status);
+      const o = computeChart(mod, c.y, c.mo, c.d, c.hourUT, inp.lat, inp.lon);
       const bad = validateEphOut(o);
       if (bad.length) throw new Error('Outer wheel ephemeris failed validation: ' + bad.join('; '));
       outerOuts.push({ out: o, label: w.label, utcMs: w.utcMs });
@@ -951,21 +939,15 @@ async function run(useSwiss, opts = {}) {  const token = ++runToken; // overlapp
     }
     // Sky tab: push the fresh ephemeris through (no-op while hidden).
     if (skyUI) skyUI.onEphemeris();
-    if (!useSwiss) $('warn').textContent = 'Moshier fallback: positions good to ~arcseconds for most planets, worse for the Moon and outer planets.';
-    else if (token === runToken) $('warn').textContent = '';
+    if (token === runToken) $('warn').textContent = '';
     status('done');
   } catch (e) {
     if (token !== runToken) return; // superseded: the newer run owns the UI
     loader.hide(); // don't leave the spinner on a failed download
-    if (useSwiss && e.httpStatus === 404) {
-      // BCE dates require the Swiss data files — Moshier's accuracy degrades
-      // far from the present, so no fallback is offered for BCE.
-      const noFallback = !!(inp && inp.bce);
-      $('error').textContent = `Ephemeris file ${e.file} not found on GitHub for this date.`
-        + (noFallback ? ' BCE dates require the Swiss Ephemeris data files.' : '');
-      $('fallback').style.display = noFallback ? 'none' : 'block';
-      status('file missing on GitHub' + (noFallback ? '; no Moshier fallback for BCE'
-                                                   : '; offering Moshier fallback'));
+    if (e.httpStatus === 404) {
+      $('error').textContent = `Ephemeris file ${e.file} not found for this date `
+        + '(outside the downloadable range).';
+      status('ephemeris file not found: ' + e.file);
     } else {
       $('error').textContent = 'Error: ' + e.message;
       status('error: ' + e.message);
@@ -989,7 +971,7 @@ function skipStep(dir) {
   dtg.writeDateFields('dt', r, true);
   $('error').textContent = '';
   locUI.deriveTimezone(); // re-derive the offset if the skip crossed a DST boundary
-  if (clockApi.hasLocation()) run(true, { skip: true });
+  if (clockApi.hasLocation()) run({ skip: true });
 }
 
 function setSkipEnabled(on) {
@@ -1221,7 +1203,7 @@ const loader = createLoader({
   exists: () => !!document.getElementById('loader'),
   reducedMotion: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
 });
-// Ephemeris (WASM + .se1 fetch/cache).
+// Ephemeris (WASM + .se3 fetch/cache).
 const ephe = createEpheClient({ ui: { showLoader: loader.show, isArmed: loader.isArmed } });
 // Timezone / location UI.
 const locUI = createLocationUI({ el: $, log, storage: safeStorage, readDateFields: dtg.readDateFields });
@@ -1230,7 +1212,7 @@ const searchUI = createSearchUI({
   el: $, storage: prefsStorage, readDateFields: dtg.readDateFields, writeDateFields: dtg.writeDateFields,
   ensureWasm: (...a) => ephe.ensureWasm(...a),
   ensureSearchFiles: (...a) => ephe.ensureSearchFiles(...a),
-  JD_1CE, getAngleFmt: () => angleFmt,
+  getAngleFmt: () => angleFmt,
   getLoaderArmed: loader.isArmed, setLoaderArmed: v => loader.arm(v),
   animateRetrogradePeriod, gotoSearchInstant,
 });
@@ -1321,7 +1303,7 @@ function gotoSearchInstant(jd) {
     locUI.updateTzForEra();
   }
   setTab('table');
-  run(true);
+  run();
 }
 
 function init() {
@@ -1355,7 +1337,7 @@ function init() {
     if (z0) { clockApi.setDateTimeToZoneNow(z0); locUI.deriveTimezone(); }
   }
   // Move any ephemeris files left in the old Cache API store into IndexedDB.
-  migrateEpheCache(log);
+  pruneEpheStore(log);
   searchUI.initSearchTabs();
   // The persistent 4-tab bar (table/chart/aspects/stations) lives in app.js.
   document.querySelectorAll('#views .tabs button').forEach(b =>
@@ -1416,8 +1398,7 @@ function init() {
     await switchProfile(DEFAULT_PROFILE_ID);
   });
   animApi.init();
-  $('calc').addEventListener('click', () => { animApi.stop(); run(true); });
-  $('moshier').addEventListener('click', () => run(false));
+  $('calc').addEventListener('click', () => { animApi.stop(); run(); });
   // Time stepping: shift the picker by n units and recalculate.
   $('skip-minus').addEventListener('click', () => skipStep(-1));
   $('skip-plus').addEventListener('click', () => skipStep(1));
@@ -1437,7 +1418,7 @@ function init() {
   });
   try { setDrawerOpen(localStorage.getItem(DRAWER_KEY) === '1', false); } catch (e) {}
   // With a known location, compute immediately for this exact instant.
-  if (saved) run(true, { utcMs: Date.now() });
+  if (saved) run({ utcMs: Date.now() });
 }
 
 init();

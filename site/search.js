@@ -191,14 +191,34 @@ export function refineRoot(f, a, b, tol = 1e-7, maxIter = 60) {
 
 // Split [jd0, jd1] into w contiguous chunk edges for parallel workers.
 // Chunk i owns roots in (edges[i], edges[i+1]] (the first chunk also owns
-// jd0 itself); each worker seeds its grid one step before its start so a
-// bracket straddling an edge is seen whole by its owning chunk.
+// jd0 itself).
 export function splitRange(jd0, jd1, w) {
   const edges = [];
   for (let i = 0; i <= w; i++) edges.push(jd0 + (jd1 - jd0) * (i / w));
   edges[0] = jd0;
   edges[w] = jd1;
   return edges;
+}
+
+// Grid window for chunk w of a parallel scan. The inline scan samples
+// jd0 + k*step; a chunk grid on any other phase brackets differently,
+// and near a station a tangential root pair can fall inside one phase's
+// bracket and outside another's, so worker and inline results diverge.
+// Chunk grids therefore stay on the inline phase, extended at least one
+// step past both owned edges so every owned root sits in the same
+// bracket the inline scan sees. Returns { gridFrom, gridTo,
+// fromExclusive, sliceEnd }: sample gridFrom + k*step up to gridTo,
+// keep roots in (fromExclusive, sliceEnd].
+export function sliceGrid(jd0, step, edges, w) {
+  const kFrom = w === 0 ? 0
+    : Math.max(0, Math.floor((edges[w] - jd0) / step) - 1);
+  const kTo = Math.ceil((edges[w + 1] - jd0) / step);
+  return {
+    gridFrom: jd0 + kFrom * step,
+    gridTo: jd0 + kTo * step,
+    fromExclusive: w === 0 ? jd0 - 1 : edges[w],
+    sliceEnd: edges[w + 1],
+  };
 }
 
 // Merge worker results: sort by jd and drop exact duplicates (a root can

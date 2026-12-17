@@ -1,7 +1,8 @@
-// One-off: dump chart positions (Moshier) for the Hermetic-lots PoC.
+// One-off: dump chart positions (sepl_18.se3 staged) for the Hermetic-lots PoC.
 // Run from site/: node ../proto/dump_positions.mjs
 import { readFile } from 'node:fs/promises';
 import { createEpheClient, computeChart } from '../site/ephe.js';
+import { stageEphe } from './stage_ephe.mjs';
 
 const client = createEpheClient({
   baseUrl: 'http://127.0.0.1/',
@@ -10,6 +11,7 @@ const client = createEpheClient({
   loadWasm: () => readFile(new URL('../site/swe.wasm', import.meta.url)),
 });
 const mod = await client.ensureWasm(() => {});
+await stageEphe(mod);
 
 const charts = [
   { tag: 'day',   y: 1990, mo: 6, d: 15, hourUT: 19.0, lat: 33.4484, lon: -112.0740 },
@@ -17,7 +19,7 @@ const charts = [
 ];
 const out = {};
 for (const c of charts) {
-  const o = computeChart(mod, c.y, c.mo, c.d, c.hourUT, c.lat, c.lon, 0);
+  const o = computeChart(mod, c.y, c.mo, c.d, c.hourUT, c.lat, c.lon);
   const L = i => o[i * 6];
   out[c.tag] = {
     utcMs: Date.UTC(c.y, c.mo - 1, c.d) + c.hourUT * 3600000,
